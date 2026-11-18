@@ -1,0 +1,6 @@
+{
+  "case": "rcaeval_tiny_checkout_cpu",
+  "root_cause_service": "checkoutservice",
+  "fault": "cpu",
+  "inject_time": 1705353900
+}

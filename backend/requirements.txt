@@ -1,0 +1,31 @@
+# Stage 0-4 运行时依赖（Stage 4 起追加 torch/langgraph/qdrant 等）
+fastapi>=0.110
+uvicorn[standard]>=0.27
+sqlalchemy>=2.0
+pymysql>=1.1
+cryptography>=42.0
+pydantic-settings>=2.2
+celery>=5.3
+redis>=5.0
+python-dotenv>=1.0
+
+# Stage 1：Parquet 解析与夹具生成
+pyarrow>=15.0
+# Stage 1：FastAPI 文件上传（Form/File）所需
+python-multipart>=0.0.9
+
+# Stage 2：IsolationForest 检测基线 + 评价指标（roc_auc / average_precision）
+scikit-learn>=1.4
+
+# 测试
+pytest>=8.0
+httpx>=0.27
+
+# Stage 4：M5 知识库 / M6 智能诊断（Qdrant + LangGraph + 本地 embedding + LLM）
+qdrant-client>=1.9
+langgraph>=0.2
+langchain-core>=0.3
+langchain-text-splitters>=0.3
+sentence-transformers>=3.0
+torch>=2.2
+openai>=1.40

@@ -1,0 +1,7 @@
+﻿source_field,target_field,target_data_type,required,description
+timestamp,timestamp,datetime,yes,UTC 观测时间
+service_id,entity_id,string,yes,服务或业务实体标识
+metric_name,metric_name,string,yes,指标名称
+metric_value,metric_value,number,yes,指标数值
+unit,unit,string,no,指标单位
+instance_id,instance_id,string,no,服务实例标识

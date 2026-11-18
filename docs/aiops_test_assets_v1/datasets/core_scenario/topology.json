@@ -1,0 +1,67 @@
+{
+  "scenario_id": "SC-001",
+  "generated_data": true,
+  "nodes": [
+    {
+      "id": "api-gateway",
+      "entity_type": "SERVICE",
+      "name": "API Gateway",
+      "instance_id": "api-gateway-01",
+      "host_id": "host-app-01"
+    },
+    {
+      "id": "order-service",
+      "entity_type": "SERVICE",
+      "name": "Order Service",
+      "instance_id": "order-service-01",
+      "host_id": "host-app-02"
+    },
+    {
+      "id": "payment-service",
+      "entity_type": "SERVICE",
+      "name": "Payment Service",
+      "instance_id": "payment-service-01",
+      "host_id": "host-app-03"
+    },
+    {
+      "id": "inventory-service",
+      "entity_type": "SERVICE",
+      "name": "Inventory Service",
+      "instance_id": "inventory-service-01",
+      "host_id": "host-app-04"
+    },
+    {
+      "id": "payment-db",
+      "entity_type": "DATABASE",
+      "name": "Payment Database",
+      "instance_id": "payment-db-01",
+      "host_id": "host-db-01"
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-001",
+      "source": "api-gateway",
+      "target": "order-service",
+      "relation": "CALLS"
+    },
+    {
+      "edge_id": "edge-002",
+      "source": "order-service",
+      "target": "payment-service",
+      "relation": "CALLS"
+    },
+    {
+      "edge_id": "edge-003",
+      "source": "order-service",
+      "target": "inventory-service",
+      "relation": "CALLS"
+    },
+    {
+      "edge_id": "edge-004",
+      "source": "payment-service",
+      "target": "payment-db",
+      "relation": "USES_DATABASE"
+    }
+  ]
+}

@@ -1,0 +1,265 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: #1f2933;
+  background: #f5f7fa;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 24px;
+  background: #1f2937;
+  color: #f9fafb;
+}
+.nav h1 {
+  font-size: 18px;
+  margin: 0;
+}
+.nav a {
+  color: #d1d5db;
+  text-decoration: none;
+  margin-right: 16px;
+}
+.nav a.router-link-active {
+  color: #60a5fa;
+}
+.content {
+  padding: 24px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+.task {
+  margin-top: 16px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+.err {
+  color: #b91c1c;
+}
+button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+}
+button:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+/* ===== 共享组件样式：跨页面统一视觉基线 ===== */
+.content h2 {
+  margin: 0 0 16px;
+  font-size: 20px;
+  color: #111827;
+}
+
+/* 面板卡片（.task 为历史类名，统一到同一卡片风格） */
+.panel,
+.task {
+  margin-top: 16px;
+  padding: 16px 20px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.panel h3,
+.task h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: #111827;
+}
+
+.panel h4 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  color: #374151;
+}
+
+.panel p {
+  margin: 6px 0;
+}
+
+.panel label {
+  display: inline-block;
+  margin-right: 16px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: #374151;
+}
+
+/* 表单控件 */
+.panel input,
+.panel select,
+.content input,
+.content select {
+  padding: 5px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 14px;
+  color: #1f2933;
+}
+
+.panel label input,
+.panel label select {
+  margin-left: 6px;
+}
+
+/* 表格 */
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.tbl th,
+.tbl td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tbl th {
+  background: #f9fafb;
+  color: #374151;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tbl tbody tr:hover {
+  background: #f9fafb;
+}
+
+/* 工具类 */
+.mono {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.muted {
+  color: #9ca3af;
+}
+
+/* 标签/徽章 */
+.tag-anom {
+  color: #b91c1c;
+  background: #fee2e2;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tag-norm {
+  color: #166534;
+  background: #dcfce7;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.badge-gray {
+  color: #374151;
+  background: #f3f4f6;
+}
+
+.badge-blue {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.badge-green {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.badge-amber {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.badge-red {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.badge-purple {
+  color: #6d28d9;
+  background: #ede9fe;
+}
+
+/* 键值对行 */
+.kv {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px dashed #e5e7eb;
+}
+
+.kv:last-child {
+  border-bottom: none;
+}
+
+.kv .k {
+  color: #6b7280;
+  min-width: 88px;
+  font-size: 14px;
+}
+
+/* 通用布局 */
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.cols {
+  display: flex;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.col {
+  flex: 1;
+  min-width: 0;
+}
+
+.col-2 {
+  flex: 2;
+}
+
+pre {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 13px;
+  overflow: auto;
+}

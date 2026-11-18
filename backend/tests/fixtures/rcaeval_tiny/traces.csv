@@ -1,0 +1,4 @@
+time,traceID,spanID,serviceName,methodName,operationName,parentSpanID,startTimeMillis,startTime,duration,statusCode
+10:00,abc001,span-1,checkoutservice,GET,/checkout,,1705353846000,1705353846000000,50,200
+10:01,abc001,span-2,checkoutservice,GET,/checkout,span-1,1705353846100,1705353846100000,30,200
+10:02,abc002,span-3,frontend-external,GET,/home,,1705353906000,1705353906000000,40,200

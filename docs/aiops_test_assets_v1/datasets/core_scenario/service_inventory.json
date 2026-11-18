@@ -1,0 +1,46 @@
+{
+  "scenario_id": "SC-001",
+  "environment": "synthetic-ecommerce-demo",
+  "entities": [
+    {
+      "entity_id": "api-gateway",
+      "entity_type": "SERVICE",
+      "display_name": "API Gateway",
+      "instance_id": "api-gateway-01",
+      "host_id": "host-app-01",
+      "team": "platform"
+    },
+    {
+      "entity_id": "order-service",
+      "entity_type": "SERVICE",
+      "display_name": "Order Service",
+      "instance_id": "order-service-01",
+      "host_id": "host-app-02",
+      "team": "commerce"
+    },
+    {
+      "entity_id": "payment-service",
+      "entity_type": "SERVICE",
+      "display_name": "Payment Service",
+      "instance_id": "payment-service-01",
+      "host_id": "host-app-03",
+      "team": "payments"
+    },
+    {
+      "entity_id": "inventory-service",
+      "entity_type": "SERVICE",
+      "display_name": "Inventory Service",
+      "instance_id": "inventory-service-01",
+      "host_id": "host-app-04",
+      "team": "commerce"
+    },
+    {
+      "entity_id": "payment-db",
+      "entity_type": "DATABASE",
+      "display_name": "Payment Database",
+      "instance_id": "payment-db-01",
+      "host_id": "host-db-01",
+      "team": "payments"
+    }
+  ]
+}

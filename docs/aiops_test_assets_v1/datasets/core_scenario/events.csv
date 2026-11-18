@@ -1,0 +1,7 @@
+﻿event_id,timestamp,event_type,entity_id,severity,description,scenario_id
+event-001,2026-01-15T10:05:00Z,ALERT,payment-db,WARN,Database connection pool utilization crossed the configured warning threshold,SC-001
+event-002,2026-01-15T10:06:00Z,ALERT,payment-service,ERROR,Payment service database connection timeout alert,SC-001
+event-003,2026-01-15T10:07:00Z,IMPACT,order-service,ERROR,Order service payment dependency timeout observed,SC-001
+event-004,2026-01-15T10:07:00Z,IMPACT,api-gateway,ERROR,API gateway upstream timeout observed,SC-001
+event-005,2026-01-15T10:12:00Z,RECOVERY,payment-db,INFO,Synthetic database connection pool recovery started,SC-001
+event-006,2026-01-15T10:14:00Z,RESOLVED,payment-db,INFO,Synthetic incident considered resolved for test scenario,SC-001

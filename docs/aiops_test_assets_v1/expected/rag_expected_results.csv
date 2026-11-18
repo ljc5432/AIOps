@@ -1,0 +1,8 @@
+﻿query_id,query,expected_doc,expected_topic
+RAG-001,支付数据库连接池使用率持续升高时，应该检查哪些指标和日志？,02_payment_db_runbook.md;04_metrics_reference.md,连接池使用率、连接等待、超时日志
+RAG-002,payment-service 依赖哪个数据库？订单请求经过哪些服务？,01_service_architecture.md,服务职责与依赖关系
+RAG-003,数据库连接等待可能如何影响订单服务和 API Gateway？,01_service_architecture.md;03_historical_incident_001.md,支付依赖延迟向上游传播
+RAG-004,如何判断高连接池使用率是否足以确认数据库是根因？,02_payment_db_runbook.md;04_metrics_reference.md,需要交叉证据，不能只凭单一指标
+RAG-005,库存服务是否位于支付数据库依赖链上？,01_service_architecture.md,inventory-service 独立于 payment-db
+RAG-006,给我一个类似支付请求超时的历史故障排查案例。,03_historical_incident_001.md,历史支付超时案例
+RAG-007,本知识库中是否定义了 Kubernetes 节点磁盘损坏的处理流程？,NO_MATCH_EXPECTED,知识库无此内容，不应编造引用

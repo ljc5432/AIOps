@@ -1,0 +1,169 @@
+{
+  "asset_package": "AIOps Test Assets",
+  "version": "1.0",
+  "created_date": "2026-11-09",
+  "synthetic_data": true,
+  "parquet_fixture_status": "生成脚本已提供；当前制作环境缺少 pyarrow/fastparquet，尚未生成真实 Parquet 文件",
+  "file_count": 29,
+  "key_counts": {
+    "metrics_rows": 300,
+    "logs": 13,
+    "trace_spans": 20,
+    "events": 6,
+    "detection_ground_truth_rows": 75,
+    "rag_queries": 7
+  },
+  "validation": {
+    "trace_parent_references_valid": true,
+    "log_trace_references_valid": true,
+    "topology_edge_references_valid": true,
+    "ground_truth_rows": 75
+  },
+  "files": [
+    {
+      "path": "datasets/README.md",
+      "size_bytes": 414,
+      "sha256": "cc43ec84bb9afde45dc42301aee335f9798aad760482a8df24b1f11895c92de6"
+    },
+    {
+      "path": "datasets/core_scenario/events.csv",
+      "size_bytes": 788,
+      "sha256": "9f2e14d7084edf51b227f996046adedde6c70f2715b251e248c7196bb3159f2a"
+    },
+    {
+      "path": "datasets/core_scenario/logs.jsonl",
+      "size_bytes": 3170,
+      "sha256": "1a768c19d8a6c9fec2574f44896a360787e2bc578d27fc690405bfd3de2e57ba"
+    },
+    {
+      "path": "datasets/core_scenario/metrics.csv",
+      "size_bytes": 33231,
+      "sha256": "f5266a41de6c048c623473e2d9793436f2aaa8ea45a6d9eda9a3a64e133a3eab"
+    },
+    {
+      "path": "datasets/core_scenario/service_inventory.json",
+      "size_bytes": 1194,
+      "sha256": "075731d5707ab35c660a9bcf231e799ca30d4ce640a0492d3400d26685a1d846"
+    },
+    {
+      "path": "datasets/core_scenario/topology.json",
+      "size_bytes": 1531,
+      "sha256": "68a24fcfbc496bc43c839d23116f6d0d204533b25253a54464f8cc73918d0023"
+    },
+    {
+      "path": "datasets/core_scenario/traces.jsonl",
+      "size_bytes": 8614,
+      "sha256": "38ea088f52c7877cc8d27806a60a362778d79bde47f35df68992a18b5a35514b"
+    },
+    {
+      "path": "datasets/quality_cases/duplicate_records.csv",
+      "size_bytes": 255,
+      "sha256": "1c84fb37fef29e4c6f79b34f02553efe0061f4d03c44f90f547b0dc05d2c385c"
+    },
+    {
+      "path": "datasets/quality_cases/invalid_timestamp.csv",
+      "size_bytes": 186,
+      "sha256": "6dcf3f0f78e27d5043703e22ec4370bce4ffff7f134d0cf98096896ea84dcc33"
+    },
+    {
+      "path": "datasets/quality_cases/missing_required_field.csv",
+      "size_bytes": 150,
+      "sha256": "55cefaa5179bdca29e4add3ab4ef833e0ed20b2f867e85c59d5dd2252635778e"
+    },
+    {
+      "path": "datasets/upload_formats/PARQUET_NOTE.md",
+      "size_bytes": 557,
+      "sha256": "6800dcfafa4a1498160406f6c35bc9421495bcff57d3a6cc59b7bec0845a895e"
+    },
+    {
+      "path": "datasets/upload_formats/generate_parquet_sample.py",
+      "size_bytes": 380,
+      "sha256": "378970031748b7fd6e83281672fad3eb7b3bcbd5cd2eb87d196ec442db7001d0"
+    },
+    {
+      "path": "datasets/upload_formats/upload_alias_fields.csv",
+      "size_bytes": 275,
+      "sha256": "0243c69c875a680ca5d3b747ca48e6a56b4327e5a3da6212f8c79722cd045cba"
+    },
+    {
+      "path": "datasets/upload_formats/upload_sample.csv",
+      "size_bytes": 454,
+      "sha256": "bd696a95b1657b2ead393453ee5cc60092c750a9c1748193fc1e37ec94d1f8a6"
+    },
+    {
+      "path": "datasets/upload_formats/upload_sample.json",
+      "size_bytes": 1141,
+      "sha256": "1d7978c2d7f5645753e3b725c9ad6f06aff2201de3ed915935cc26a0baf0c97d"
+    },
+    {
+      "path": "datasets/upload_formats/upload_sample.jsonl",
+      "size_bytes": 873,
+      "sha256": "c22428390f6a6046a86d7c9736f2c4f91474a23775996e30b860ea07413e60c9"
+    },
+    {
+      "path": "docs/README.md",
+      "size_bytes": 2281,
+      "sha256": "92a6be7e1802d06892815add674772e205f0a5e6ecaccbd48a92bf595f43649d"
+    },
+    {
+      "path": "docs/field_mapping_template.csv",
+      "size_bytes": 368,
+      "sha256": "96349a389337b934fbe8fd0dfa9a37da2e39e9a14dcd54ee4c52d7ba7b204117"
+    },
+    {
+      "path": "docs/scenario_spec.md",
+      "size_bytes": 2305,
+      "sha256": "2ee139ef851a426224ac741d362772983ccb531289d0c43200a7a3e1579c8a14"
+    },
+    {
+      "path": "docs/test_plan.md",
+      "size_bytes": 2255,
+      "sha256": "feaa1f1b459f1bd9d818d088371ed4b33d2dfbaffeb47cad53e9e37eb98cd78f"
+    },
+    {
+      "path": "expected/detection_ground_truth.csv",
+      "size_bytes": 5285,
+      "sha256": "c7efaf00c7e6f94d37c8246648ecbf94828fc74f5fa36f9002923b59d50b1660"
+    },
+    {
+      "path": "expected/quality_expected.json",
+      "size_bytes": 821,
+      "sha256": "9d32f367dd8d97bc9882dc0efd0fc702c1a95b7d6172b09981b8f83af4167dfe"
+    },
+    {
+      "path": "expected/rag_expected_results.csv",
+      "size_bytes": 1137,
+      "sha256": "ee499be857f2d071a00f8a1c3dd97a2248ef102ce873ce8eb4d20bac2d91d7f7"
+    },
+    {
+      "path": "expected/root_cause_expected.json",
+      "size_bytes": 774,
+      "sha256": "3d066bdf320b7d6b7daf08d10c6a5a623c3112410a869b4cf28e72ff386d1282"
+    },
+    {
+      "path": "knowledge_base/01_service_architecture.md",
+      "size_bytes": 1113,
+      "sha256": "1d7e42bc91f6de45a58ac642d5b6534213dad9d08684a31dee8c0e8adc0c9617"
+    },
+    {
+      "path": "knowledge_base/02_payment_db_runbook.md",
+      "size_bytes": 1240,
+      "sha256": "9692fe446d7ab43fa040a58a05d88475d5ab0f981547100892c9edb80509945c"
+    },
+    {
+      "path": "knowledge_base/03_historical_incident_001.md",
+      "size_bytes": 916,
+      "sha256": "b017451173af5c2a90551f1a1c7400004e1239e4a2ab1a1d09410f41930cfb0c"
+    },
+    {
+      "path": "knowledge_base/04_metrics_reference.md",
+      "size_bytes": 1119,
+      "sha256": "7607013a5171d7cbc63f5637b030e4be8dc6ba146591daeb62a9890ed66f0649"
+    },
+    {
+      "path": "knowledge_base/rag_test_queries.csv",
+      "size_bytes": 1137,
+      "sha256": "ee499be857f2d071a00f8a1c3dd97a2248ef102ce873ce8eb4d20bac2d91d7f7"
+    }
+  ]
+}

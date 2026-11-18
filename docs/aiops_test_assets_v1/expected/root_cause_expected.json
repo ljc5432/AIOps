@@ -1,0 +1,29 @@
+{
+  "scenario_id": "SC-001",
+  "fault_type": "database_connection_pool_exhaustion",
+  "fault_start": "2026-01-15T10:05:00Z",
+  "recovery_start": "2026-01-15T10:12:00Z",
+  "root_cause_entity": "payment-db",
+  "impacted_entities": [
+    "payment-service",
+    "order-service",
+    "api-gateway"
+  ],
+  "unaffected_entities": [
+    "inventory-service"
+  ],
+  "expected_dependency_path": [
+    "api-gateway",
+    "order-service",
+    "payment-service",
+    "payment-db"
+  ],
+  "expected_evidence_codes": [
+    "DB_POOL_HIGH",
+    "DB_CONNECTION_TIMEOUT",
+    "DB_POOL_EXHAUSTED",
+    "PAYMENT_UPSTREAM_TIMEOUT",
+    "GATEWAY_UPSTREAM_TIMEOUT"
+  ],
+  "notes": "Synthetic ground truth for offline test assertions only. Do not expose this file to the model or diagnostic agent."
+}

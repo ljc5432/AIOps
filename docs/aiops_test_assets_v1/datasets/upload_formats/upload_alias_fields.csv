@@ -1,0 +1,4 @@
+﻿time,service,metric,value,unit,host
+2026-01-15T10:00:00Z,api-gateway,request_latency_p95_ms,82.0,ms,host-app-01
+2026-01-15T10:05:00Z,payment-service,request_latency_p95_ms,1750.0,ms,host-app-03
+2026-01-15T10:05:00Z,payment-db,db_pool_utilization_pct,98.0,%,host-db-01

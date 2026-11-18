@@ -1,0 +1,4 @@
+timestamp,container_name,message
+1705353846,checkoutservice,server starting up
+1705353906,checkoutservice,high cpu usage detected
+1705353966,frontend-external,request served

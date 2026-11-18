@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db
+
+# Node
+node_modules/
+dist/
+
+# 环境变量（保留 .env.example 作为模板）
+.env
+.env.local
+*.local
+
+# 运行时产物与日志
+*.log
+logs/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 非本项目内容（论文 / 参考代码，独立管理）
+thesis-code/

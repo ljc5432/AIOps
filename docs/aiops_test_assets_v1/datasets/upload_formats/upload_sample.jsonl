@@ -1,0 +1,6 @@
+{"timestamp": "2026-01-15T10:00:00Z", "service_id": "api-gateway", "metric_name": "request_latency_p95_ms", "metric_value": 82.0, "unit": "ms"}
+{"timestamp": "2026-01-15T10:00:00Z", "service_id": "payment-service", "metric_name": "request_latency_p95_ms", "metric_value": 142.0, "unit": "ms"}
+{"timestamp": "2026-01-15T10:05:00Z", "service_id": "payment-service", "metric_name": "request_latency_p95_ms", "metric_value": 1750.0, "unit": "ms"}
+{"timestamp": "2026-01-15T10:05:00Z", "service_id": "payment-db", "metric_name": "db_pool_utilization_pct", "metric_value": 98.0, "unit": "%"}
+{"timestamp": "2026-01-15T10:07:00Z", "service_id": "order-service", "metric_name": "error_rate_pct", "metric_value": 22.0, "unit": "%"}
+{"timestamp": "2026-01-15T10:07:00Z", "service_id": "inventory-service", "metric_name": "request_latency_p95_ms", "metric_value": 68.0, "unit": "ms"}

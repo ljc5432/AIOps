@@ -1,0 +1,21 @@
+{
+  "cases": [
+    {
+      "file": "datasets/quality_cases/missing_required_field.csv",
+      "expected": "IMPORT_BLOCKED_OR_NEEDS_MAPPING",
+      "reason": "缺少 service_id/entity_id 对应字段，无法可靠关联业务实体"
+    },
+    {
+      "file": "datasets/quality_cases/invalid_timestamp.csv",
+      "expected": "INVALID_RECORD_DETECTED",
+      "reason": "第二条记录时间戳不可解析"
+    },
+    {
+      "file": "datasets/quality_cases/duplicate_records.csv",
+      "expected": "DUPLICATE_RECORD_DETECTED",
+      "reason": "前两条记录重复",
+      "expected_duplicate_count": 1
+    }
+  ],
+  "policy_note": "具体整批阻断还是隔离坏记录，应遵循 Part 0.3 数据质量规则和实际导入策略；测试只要求问题被识别并报告，不强制未确认的处置策略。"
+}

@@ -1,0 +1,637 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import cytoscape from 'cytoscape'
+import { http } from '../api/client'
+import {
+  buildGraph,
+  listDatasets,
+  type DatasetVersion,
+  type GraphSnapshot,
+} from '../api/datasets'
+import { getRunResults, listRuns, type DetectionResult, type DetectionRun } from '../api/detection'
+import { getTask, type TaskRun } from '../api/tasks'
+import { shortId, statusMeta } from '../utils/format'
+
+const BASE = import.meta.env.VITE_API_BASE || ''
+const TERMINAL = new Set(['SUCCEEDED', 'PARTIAL_SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT'])
+
+interface EntityMappingItem {
+  entity_id: string
+  external_entity_id: string
+  entity_type: string | null
+  source_id: string
+}
+
+interface GraphErrorBody {
+  error?: { error_code?: string; message?: string }
+}
+
+const datasets = ref<DatasetVersion[]>([])
+const selectedDatasetId = ref('')
+
+const detectionRuns = ref<DetectionRun[]>([])
+const selectedRunId = ref('')
+
+const graph = ref<GraphSnapshot | null>(null)
+const graphNotFound = ref(false)
+const graphLoading = ref(false)
+const graphError = ref('')
+const cyError = ref('')
+
+const building = ref(false)
+const buildStatus = ref('')
+
+const entityLabels = ref<Map<string, string>>(new Map())
+const anomalousIds = ref<Set<string>>(new Set())
+const detectionResults = ref<Map<string, DetectionResult>>(new Map())
+
+interface SelectedNode {
+  entity_id: string | null
+  node_type: string | null
+}
+interface SelectedEdge {
+  cyId: string
+  source: string | null
+  target: string | null
+  edge_type: string | null
+  relation_id: string | null
+}
+const selectedNode = ref<SelectedNode | null>(null)
+const selectedEdge = ref<SelectedEdge | null>(null)
+
+const cyContainer = ref<HTMLDivElement | null>(null)
+let cy: cytoscape.Core | null = null
+let pollTimer: number | null = null
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+function destroyCy() {
+  if (cy) {
+    try {
+      cy.destroy()
+    } catch {
+      /* 销毁失败不影响页面 */
+    }
+    cy = null
+  }
+}
+
+onUnmounted(() => {
+  stopPolling()
+  destroyCy()
+})
+
+const filteredRuns = computed(() =>
+  detectionRuns.value.filter((r) => r.dataset_version_id === selectedDatasetId.value),
+)
+
+async function loadDatasets() {
+  try {
+    const res = await listDatasets()
+    datasets.value = res.items
+    if (!selectedDatasetId.value && res.items.length) {
+      selectedDatasetId.value = res.items[0].dataset_version_id
+    }
+  } catch (e) {
+    graphError.value = (e as Error).message
+  }
+}
+
+async function loadDetectionRuns() {
+  try {
+    const res = await listRuns()
+    detectionRuns.value = res.items
+  } catch {
+    detectionRuns.value = []
+  }
+}
+
+/**
+ * 直接用 fetch 调用 /graph，以便读取后端 error_code 精确区分 GRAPH_NOT_FOUND。
+ * 复用 api/client 的 http 无法拿到 error_code（只暴露 message），故在此内联。
+ */
+async function fetchGraph(
+  id: string,
+): Promise<{ found: false } | { found: true; data: GraphSnapshot }> {
+  const res = await fetch(`${BASE}/api/datasets/${id}/graph`)
+  if (res.status === 404) {
+    const body = (await res.json().catch(() => ({}))) as GraphErrorBody
+    if (body.error?.error_code === 'GRAPH_NOT_FOUND') return { found: false }
+    throw new Error(body.error?.message || `请求失败: ${res.status}`)
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as GraphErrorBody
+    throw new Error(body.error?.message || `请求失败: ${res.status}`)
+  }
+  const data = (await res.json()) as GraphSnapshot
+  return { found: true, data }
+}
+
+/**
+ * 拉取实体映射，把内部 entity_id 映射为可读的 external_entity_id。
+ * 不依赖尚未合入的 api/datasets.getEntities，避免与并行任务冲突；失败时回退为 entity_id。
+ */
+async function loadEntityLabels(id: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  try {
+    const res = await http<{ total: number; items: EntityMappingItem[] }>(
+      `/api/datasets/${id}/entities`,
+    )
+    for (const it of res.items || []) {
+      if (it.entity_id && it.external_entity_id) {
+        map.set(it.entity_id, it.external_entity_id)
+      }
+    }
+  } catch {
+    /* 实体映射不可用时回退为 entity_id */
+  }
+  return map
+}
+
+function nodeLabel(eid: string | null): string {
+  if (!eid) return '—'
+  return entityLabels.value.get(eid) ?? eid
+}
+
+function buildElements(): cytoscape.ElementDefinition[] {
+  const g = graph.value
+  const elements: cytoscape.ElementDefinition[] = []
+  if (!g) return elements
+  const idSet = new Set<string>()
+  g.nodes.forEach((n, i) => {
+    const id = n.entity_id || `node_${i}`
+    idSet.add(id)
+    elements.push({
+      data: { id, label: nodeLabel(n.entity_id), node_type: n.node_type || '' },
+    })
+  })
+  g.edges.forEach((e, i) => {
+    const src = e.source_node_id
+    const tgt = e.target_node_id
+    if (!src || !tgt || !idSet.has(src) || !idSet.has(tgt)) return
+    elements.push({
+      data: { id: `edge_${i}`, source: src, target: tgt, label: e.edge_type || '', relation_id: e.relation_id || '' },
+    })
+  })
+  return elements
+}
+
+function applyHighlight() {
+  if (!cy) return
+  cy.nodes().removeClass('anomaly')
+  if (!anomalousIds.value.size) return
+  anomalousIds.value.forEach((id) => {
+    const node = cy!.getElementById(id)
+    if (node.length) node.addClass('anomaly')
+  })
+}
+
+function bindCyEvents() {
+  if (!cy) return
+  cy.on('tap', 'node', (evt) => {
+    const id = evt.target.id()
+    selectedEdge.value = null
+    selectedNode.value =
+      graph.value?.nodes.find((n) => n.entity_id === id) ?? {
+        entity_id: id,
+        node_type: (evt.target.data('node_type') as string | null) ?? null,
+      }
+    applySelection()
+  })
+  cy.on('tap', 'edge', (evt) => {
+    const d = evt.target.data() as {
+      source?: string
+      target?: string
+      label?: string
+      relation_id?: string
+    }
+    selectedNode.value = null
+    selectedEdge.value = {
+      cyId: evt.target.id(),
+      source: d.source ?? null,
+      target: d.target ?? null,
+      edge_type: d.label ?? null,
+      relation_id: d.relation_id ?? null,
+    }
+    applySelection()
+  })
+  cy.on('tap', (evt) => {
+    if (evt.target === cy) clearSelection()
+  })
+}
+
+function applySelection() {
+  if (!cy) return
+  cy.elements().removeClass('selected')
+  if (selectedNode.value?.entity_id) {
+    const n = cy.getElementById(selectedNode.value.entity_id)
+    if (n.length) n.addClass('selected')
+  } else if (selectedEdge.value?.cyId) {
+    const e = cy.getElementById(selectedEdge.value.cyId)
+    if (e.length) e.addClass('selected')
+  }
+}
+
+function clearSelection() {
+  selectedNode.value = null
+  selectedEdge.value = null
+  applySelection()
+}
+
+const nodeDetail = computed(() => {
+  const n = selectedNode.value
+  if (!n) return null
+  const eid = n.entity_id
+  const det = eid ? detectionResults.value.get(eid) : undefined
+  const edges = graph.value?.edges ?? []
+  return {
+    label: nodeLabel(eid),
+    entity_id: eid,
+    node_type: n.node_type,
+    isAnomaly: !!eid && anomalousIds.value.has(eid),
+    detection: det
+      ? {
+          raw_score: det.raw_score,
+          anomaly_score: det.anomaly_score,
+          predicted_label: det.predicted_label,
+          start_time: det.start_time,
+          end_time: det.end_time,
+        }
+      : null,
+    outEdges: edges
+      .filter((e) => e.source_node_id === eid)
+      .map((e) => ({ target: nodeLabel(e.target_node_id), edge_type: e.edge_type })),
+    inEdges: edges
+      .filter((e) => e.target_node_id === eid)
+      .map((e) => ({ source: nodeLabel(e.source_node_id), edge_type: e.edge_type })),
+  }
+})
+
+const edgeDetail = computed(() => {
+  const e = selectedEdge.value
+  if (!e) return null
+  return {
+    edge_type: e.edge_type,
+    source: nodeLabel(e.source),
+    target: nodeLabel(e.target),
+    relation_id: e.relation_id,
+  }
+})
+
+async function renderCytoscape() {
+  // loadGraph 已先将 graphLoading 置 false，图面板（含 .cy-canvas）此时已挂载；
+  // 再 nextTick 确保模板 ref 绑定完成后创建 cytoscape 实例。
+  await nextTick()
+  destroyCy()
+  cyError.value = ''
+  const el = cyContainer.value
+  if (!el || !graph.value) return
+  try {
+    cy = cytoscape({
+      container: el,
+      elements: buildElements(),
+      wheelSensitivity: 0.2,
+      style: [
+        {
+          selector: 'node',
+          style: {
+            'background-color': '#2563eb',
+            label: 'data(label)',
+            color: '#1f2937',
+            'text-valign': 'bottom',
+            'text-halign': 'center',
+            'text-margin-y': 8,
+            'font-size': '12px',
+            'text-wrap': 'wrap',
+            'text-max-width': '160px',
+            'border-width': 2,
+            'border-color': '#1d4ed8',
+            width: 56,
+            height: 56,
+            'z-index': 1,
+          },
+        },
+        {
+          selector: 'node.anomaly',
+          style: {
+            'background-color': '#dc2626',
+            'border-color': '#7f1d1d',
+            'border-width': 5,
+          },
+        },
+        {
+          selector: 'node.selected',
+          style: {
+            'border-color': '#f59e0b',
+            'border-width': 6,
+            'z-index': 10,
+          },
+        },
+        {
+          selector: 'edge',
+          style: {
+            width: 2,
+            'line-color': '#9ca3af',
+            'target-arrow-shape': 'triangle',
+            'target-arrow-color': '#9ca3af',
+            'curve-style': 'bezier',
+            label: 'data(label)',
+            'font-size': '10px',
+            color: '#6b7280',
+            'text-background-color': '#ffffff',
+            'text-background-opacity': 0.8,
+            'text-background-padding': '2px',
+            'z-index': 1,
+          },
+        },
+        {
+          selector: 'edge.selected',
+          style: {
+            width: 4,
+            'line-color': '#f59e0b',
+            'target-arrow-color': '#f59e0b',
+            'z-index': 10,
+          },
+        },
+      ],
+      layout: {
+        name: 'cose',
+        animate: false,
+        padding: 15,
+        nodeRepulsion: 8000,
+        idealEdgeLength: 110,
+      },
+    })
+    applyHighlight()
+    bindCyEvents()
+    applySelection()
+  } catch (e) {
+    cyError.value = (e as Error).message || 'Cytoscape 渲染失败'
+    destroyCy()
+  }
+}
+
+async function loadGraph() {
+  const id = selectedDatasetId.value
+  graphNotFound.value = false
+  graphError.value = ''
+  cyError.value = ''
+  anomalousIds.value = new Set()
+  detectionResults.value = new Map()
+  selectedRunId.value = ''
+  clearSelection()
+  destroyCy()
+  graph.value = null
+  if (!id) return
+  graphLoading.value = true
+  stopPolling()
+  try {
+    const res = await fetchGraph(id)
+    if (!res.found) {
+      graphNotFound.value = true
+      return
+    }
+    graph.value = res.data
+    graphLoading.value = false // 先结束加载态，使 v-else-if="graph" 图面板（含 .cy-canvas）挂载，再渲染画布
+    entityLabels.value = await loadEntityLabels(id)
+    await renderCytoscape()
+  } catch (e) {
+    graphError.value = (e as Error).message
+  } finally {
+    graphLoading.value = false
+  }
+}
+
+function pollTask(taskId: string) {
+  stopPolling()
+  buildStatus.value = '图构建任务运行中…'
+  pollTimer = window.setInterval(async () => {
+    try {
+      const t: TaskRun = await getTask(taskId)
+      if (TERMINAL.has(t.status)) {
+        stopPolling()
+        building.value = false
+        if (t.status === 'SUCCEEDED' || t.status === 'PARTIAL_SUCCEEDED') {
+          buildStatus.value = '构建完成，正在刷新拓扑…'
+          await loadGraph()
+          buildStatus.value = ''
+        } else if (t.status === 'FAILED') {
+          buildStatus.value = ''
+          graphError.value = t.error_summary || '图构建任务失败'
+        } else {
+          buildStatus.value = ''
+          graphError.value = `图构建任务结束：${statusMeta(t.status).label}`
+        }
+      }
+    } catch (e) {
+      stopPolling()
+      building.value = false
+      buildStatus.value = ''
+      graphError.value = (e as Error).message
+    }
+  }, 1000)
+}
+
+async function onBuildGraph() {
+  const id = selectedDatasetId.value
+  if (!id || building.value) return
+  building.value = true
+  buildStatus.value = '已触发图构建…'
+  graphError.value = ''
+  try {
+    const created = await buildGraph(id)
+    pollTask(created.task.task_id)
+  } catch (e) {
+    building.value = false
+    buildStatus.value = ''
+    graphError.value = (e as Error).message
+  }
+}
+
+function onDatasetChange(id: string) {
+  selectedDatasetId.value = id
+  loadGraph()
+}
+
+async function onSelectRun(runId: string) {
+  selectedRunId.value = runId
+  const map = new Map<string, DetectionResult>()
+  const ids = new Set<string>()
+  detectionResults.value = map
+  anomalousIds.value = ids
+  applyHighlight()
+  if (!runId) return
+  try {
+    const res = await getRunResults(runId)
+    for (const r of res.items) {
+      if (r.subject_id) map.set(r.subject_id, r)
+      if (r.predicted_label === 'ANOMALOUS' && r.subject_id) {
+        ids.add(r.subject_id)
+      }
+    }
+    applyHighlight()
+  } catch (e) {
+    graphError.value = (e as Error).message
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([loadDatasets(), loadDetectionRuns()])
+  if (selectedDatasetId.value) {
+    await loadGraph()
+  }
+})
+</script>
+
+<template>
+  <section>
+    <h2 class="page-title">业务拓扑</h2>
+    <p class="page-sub">
+      基于数据集的服务依赖关系渲染拓扑图；节点显示实体可读名称，边显示关系类型。可选关联一次异常检测运行，将异常实体高亮显示。
+    </p>
+
+    <div class="panel">
+      <div class="row">
+        <label>
+          数据集
+          <select :value="selectedDatasetId" @change="onDatasetChange(($event.target as HTMLSelectElement).value)">
+            <option value="">（请选择）</option>
+            <option v-for="d in datasets" :key="d.dataset_version_id" :value="d.dataset_version_id">
+              {{ d.dataset_name }} · {{ shortId(d.dataset_version_id) }}
+            </option>
+          </select>
+        </label>
+        <label v-if="graph">
+          检测运行（异常高亮）
+          <select :value="selectedRunId" @change="onSelectRun(($event.target as HTMLSelectElement).value)">
+            <option value="">（不高亮）</option>
+            <option v-for="r in filteredRuns" :key="r.detection_run_id" :value="r.detection_run_id">
+              {{ shortId(r.detection_run_id) }} · {{ r.detector_key || 'detector' }}
+            </option>
+          </select>
+        </label>
+        <span v-if="buildStatus" class="muted">{{ buildStatus }}</span>
+      </div>
+      <p v-if="graphError" class="err">{{ graphError }}</p>
+    </div>
+
+    <div v-if="graphLoading" class="panel"><p class="muted">加载拓扑中…</p></div>
+
+    <div v-else-if="graphNotFound" class="panel">
+      <h3>暂无图快照</h3>
+      <p class="muted">该数据集尚未构建服务拓扑图，点击下方按钮触发构建，完成后将自动刷新出图。</p>
+      <div class="row">
+        <button @click="onBuildGraph" :disabled="building">{{ building ? '构建中…' : '触发图构建' }}</button>
+        <span v-if="buildStatus" class="muted">{{ buildStatus }}</span>
+      </div>
+    </div>
+
+    <div v-else-if="graph" class="panel">
+      <div class="panel-head">
+        <h3>拓扑画布</h3>
+        <span class="muted">
+          节点 {{ graph.node_count }} / 边 {{ graph.edge_count }}
+          <span v-if="anomalousIds.size" class="badge badge-red">异常 {{ anomalousIds.size }}</span>
+        </span>
+      </div>
+      <div v-if="cyError" class="panel err-panel">
+        <p class="err">拓扑图渲染失败：{{ cyError }}</p>
+        <p class="muted">请检查 cytoscape 依赖是否正确安装，或刷新页面重试。页面其余功能不受影响。</p>
+      </div>
+      <div v-else ref="cyContainer" class="cy-canvas"></div>
+      <div class="legend">
+        <span class="legend-item"><i class="dot dot-normal"></i>正常节点</span>
+        <span class="legend-item"><i class="dot dot-anomaly"></i>异常节点（红底 + 粗边框）</span>
+        <span class="legend-item"><i class="dot dot-selected"></i>选中节点/边（金框）</span>
+      </div>
+
+      <div class="detail-panel">
+        <template v-if="nodeDetail">
+          <div class="detail-head">
+            <h4>节点详情</h4>
+            <span :class="['badge', nodeDetail.isAnomaly ? 'badge-red' : 'badge-green']">
+              {{ nodeDetail.isAnomaly ? '异常' : '正常' }}
+            </span>
+          </div>
+          <div class="kv"><span class="k">名称</span><span>{{ nodeDetail.label }}</span></div>
+          <div class="kv"><span class="k">节点类型</span><span>{{ nodeDetail.node_type || '—' }}</span></div>
+          <div class="kv"><span class="k">内部 ID</span><span class="mono">{{ nodeDetail.entity_id || '—' }}</span></div>
+          <template v-if="nodeDetail.detection">
+            <div class="kv"><span class="k">预测标签</span><span>{{ nodeDetail.detection.predicted_label || '—' }}</span></div>
+            <div class="kv"><span class="k">原始分数</span><span>{{ nodeDetail.detection.raw_score ?? '—' }}</span></div>
+            <div class="kv"><span class="k">异常分数</span><span>{{ nodeDetail.detection.anomaly_score ?? '—' }}</span></div>
+            <div class="kv">
+              <span class="k">时间窗</span>
+              <span class="mono">{{ nodeDetail.detection.start_time }} ~ {{ nodeDetail.detection.end_time }}</span>
+            </div>
+          </template>
+          <template v-if="nodeDetail.outEdges.length">
+            <h5 class="detail-sub">调用（出边）</h5>
+            <table class="tbl">
+              <thead>
+                <tr><th>目标节点</th><th>关系类型</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="(e, i) in nodeDetail.outEdges" :key="'out' + i">
+                  <td>{{ e.target }}</td>
+                  <td>{{ e.edge_type || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+          <template v-if="nodeDetail.inEdges.length">
+            <h5 class="detail-sub">被调用（入边）</h5>
+            <table class="tbl">
+              <thead>
+                <tr><th>来源节点</th><th>关系类型</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="(e, i) in nodeDetail.inEdges" :key="'in' + i">
+                  <td>{{ e.source }}</td>
+                  <td>{{ e.edge_type || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+        </template>
+        <template v-else-if="edgeDetail">
+          <div class="detail-head"><h4>边详情</h4></div>
+          <div class="kv"><span class="k">关系类型</span><span>{{ edgeDetail.edge_type || '—' }}</span></div>
+          <div class="kv"><span class="k">源节点</span><span>{{ edgeDetail.source }}</span></div>
+          <div class="kv"><span class="k">目标节点</span><span>{{ edgeDetail.target }}</span></div>
+          <div v-if="edgeDetail.relation_id" class="kv">
+            <span class="k">关系 ID</span><span class="mono">{{ edgeDetail.relation_id }}</span>
+          </div>
+        </template>
+        <p v-else class="muted">点击画布中的节点或边查看详情；点击空白处取消选择。</p>
+      </div>
+    </div>
+
+    <div v-else-if="!selectedDatasetId" class="panel">
+      <p class="muted">请选择一个数据集以查看业务拓扑。</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.page-title { margin: 0 0 4px; font-size: 22px; font-weight: 700; color: #111827; }
+.page-sub { margin: 0 0 18px; font-size: 13px; color: #6b7280; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.panel-head h3 { margin: 0; border-left: 3px solid #2563eb; padding-left: 10px; }
+.cy-canvas { height: 520px; width: 100%; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafbfc; }
+.legend { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; color: #374151; flex-wrap: wrap; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #1d4ed8; background: #2563eb; }
+.dot-anomaly { background: #dc2626; border-color: #7f1d1d; border-width: 3px; }
+.dot-selected { background: #f59e0b; border-color: #b45309; border-width: 3px; }
+.err-panel { background: #fef2f2; border-color: #fecaca; }
+.detail-panel { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e5e7eb; }
+.detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.detail-head h4 { margin: 0; font-size: 15px; color: #111827; }
+.detail-sub { margin: 12px 0 2px; font-size: 13px; color: #374151; }
+</style>

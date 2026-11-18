@@ -1,0 +1,3 @@
+﻿timestamp,service_id,metric_name,metric_value,unit
+2026-01-15T10:00:00Z,api-gateway,request_latency_p95_ms,82.0,ms
+not-a-timestamp,payment-service,request_latency_p95_ms,1750.0,ms

@@ -1,0 +1,4 @@
+time,adservice_cpu,checkoutservice_cpu,checkoutservice_mem,frontend-external_workload
+1705353846,0.1,0.2,0.3,0.4
+1705353906,0.15,0.92,0.35,0.42
+1705353966,0.12,0.88,0.33,0.41
