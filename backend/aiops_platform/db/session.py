@@ -18,7 +18,15 @@ def _make_engine(database_url: str) -> Engine:
             poolclass=StaticPool,
             future=True,
         )
-    return create_engine(database_url, pool_pre_ping=True, future=True)
+    settings = get_settings()
+    return create_engine(
+        database_url,
+        pool_pre_ping=True,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle=settings.db_pool_recycle,
+        future=True,
+    )
 
 
 _engine: Engine | None = None
@@ -58,6 +66,7 @@ def init_db() -> None:
         models_knowledge,
         models_diagnosis,
         models_conversation,
+        models_user,
     )
 
     Base = __import__("aiops_platform.db.base", fromlist=["Base"]).Base

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import cytoscape from 'cytoscape'
+import BaseChart from '../components/BaseChart.vue'
+import type { EChartsOption } from '../utils/chartTheme'
 import { http } from '../api/client'
 import {
   buildGraph,
@@ -62,6 +64,7 @@ const selectedEdge = ref<SelectedEdge | null>(null)
 const cyContainer = ref<HTMLDivElement | null>(null)
 let cy: cytoscape.Core | null = null
 let pollTimer: number | null = null
+let pulseTimer: number | null = null
 
 function stopPolling() {
   if (pollTimer !== null) {
@@ -70,7 +73,33 @@ function stopPolling() {
   }
 }
 
+/** 异常节点红移脉冲：周期放大/回缩外发光边框。 */
+function stopPulse() {
+  if (pulseTimer !== null) {
+    clearInterval(pulseTimer)
+    pulseTimer = null
+  }
+}
+
+function startPulse() {
+  stopPulse()
+  pulseTimer = window.setInterval(() => {
+    if (!cy) return
+    const nodes = cy.nodes('.anomaly')
+    if (!nodes.length) return
+    nodes.animate(
+      { style: { 'border-width': 13, 'border-opacity': 0.45 } },
+      { duration: 850 },
+    )
+    window.setTimeout(() => {
+      if (!cy) return
+      nodes.animate({ style: { 'border-width': 5, 'border-opacity': 1 } }, { duration: 850 })
+    }, 850)
+  }, 1900)
+}
+
 function destroyCy() {
+  stopPulse()
   if (cy) {
     try {
       cy.destroy()
@@ -184,11 +213,15 @@ function buildElements(): cytoscape.ElementDefinition[] {
 function applyHighlight() {
   if (!cy) return
   cy.nodes().removeClass('anomaly')
-  if (!anomalousIds.value.size) return
+  if (!anomalousIds.value.size) {
+    stopPulse()
+    return
+  }
   anomalousIds.value.forEach((id) => {
     const node = cy!.getElementById(id)
     if (node.length) node.addClass('anomaly')
   })
+  startPulse()
 }
 
 function bindCyEvents() {
@@ -283,6 +316,32 @@ const edgeDetail = computed(() => {
   }
 })
 
+/** 拓扑节点状态构成（星图右侧环图）。 */
+const nodeStatusCounts = computed(() => {
+  const total = graph.value?.nodes.length ?? 0
+  const anomaly = Math.min(total, anomalousIds.value.size)
+  return [
+    { name: '异常节点', value: anomaly },
+    { name: '正常节点', value: Math.max(0, total - anomaly) },
+  ].filter((d) => d.value > 0)
+})
+
+const statusOption = computed<EChartsOption>(() => ({
+  color: ['#fb7185', '#22d3ee'],
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+  series: [
+    {
+      type: 'pie',
+      radius: ['54%', '76%'],
+      center: ['50%', '42%'],
+      label: { show: false },
+      itemStyle: { borderColor: '#070b16', borderWidth: 2 },
+      data: nodeStatusCounts.value,
+    },
+  ],
+}))
+
 async function renderCytoscape() {
   // loadGraph 已先将 graphLoading 置 false，图面板（含 .cy-canvas）此时已挂载；
   // 再 nextTick 确保模板 ref 绑定完成后创建 cytoscape 实例。
@@ -300,9 +359,10 @@ async function renderCytoscape() {
         {
           selector: 'node',
           style: {
-            'background-color': '#2563eb',
+            'background-color': '#0e7490',
+            'background-opacity': 0.9,
             label: 'data(label)',
-            color: '#1f2937',
+            color: '#c7d3e6',
             'text-valign': 'bottom',
             'text-halign': 'center',
             'text-margin-y': 8,
@@ -310,41 +370,54 @@ async function renderCytoscape() {
             'text-wrap': 'wrap',
             'text-max-width': '160px',
             'border-width': 2,
-            'border-color': '#1d4ed8',
-            width: 56,
-            height: 56,
+            'border-color': '#22d3ee',
+            'border-opacity': 0.9,
+            width: 54,
+            height: 54,
+            'outline-width': 10,
+            'outline-color': '#22d3ee',
+            'outline-opacity': 0.22,
             'z-index': 1,
           },
         },
         {
           selector: 'node.anomaly',
           style: {
-            'background-color': '#dc2626',
-            'border-color': '#7f1d1d',
+            'background-color': '#fb7185',
+            'border-color': '#fecdd3',
             'border-width': 5,
+            'border-opacity': 1,
+            color: '#ffe4e6',
+            'outline-width': 16,
+            'outline-color': '#fb7185',
+            'outline-opacity': 0.4,
           },
         },
         {
           selector: 'node.selected',
           style: {
-            'border-color': '#f59e0b',
+            'border-color': '#fbbf24',
             'border-width': 6,
+            'outline-width': 6,
+            'outline-color': '#fbbf24',
+            'outline-opacity': 0.6,
             'z-index': 10,
           },
         },
         {
           selector: 'edge',
           style: {
-            width: 2,
-            'line-color': '#9ca3af',
+            width: 1.5,
+            'line-color': '#33507a',
+            'line-opacity': 0.85,
             'target-arrow-shape': 'triangle',
-            'target-arrow-color': '#9ca3af',
+            'target-arrow-color': '#33507a',
             'curve-style': 'bezier',
             label: 'data(label)',
             'font-size': '10px',
-            color: '#6b7280',
-            'text-background-color': '#ffffff',
-            'text-background-opacity': 0.8,
+            color: '#7b8aa5',
+            'text-background-color': '#05070f',
+            'text-background-opacity': 0.85,
             'text-background-padding': '2px',
             'z-index': 1,
           },
@@ -352,9 +425,9 @@ async function renderCytoscape() {
         {
           selector: 'edge.selected',
           style: {
-            width: 4,
-            'line-color': '#f59e0b',
-            'target-arrow-color': '#f59e0b',
+            width: 3,
+            'line-color': '#fbbf24',
+            'target-arrow-color': '#fbbf24',
             'z-index': 10,
           },
         },
@@ -362,9 +435,10 @@ async function renderCytoscape() {
       layout: {
         name: 'cose',
         animate: false,
-        padding: 15,
-        nodeRepulsion: 8000,
-        idealEdgeLength: 110,
+        padding: 36,
+        nodeRepulsion: 12000,
+        idealEdgeLength: 120,
+        componentSpacing: 100,
       },
     })
     applyHighlight()
@@ -539,15 +613,24 @@ onMounted(async () => {
           <span v-if="anomalousIds.size" class="badge badge-red">异常 {{ anomalousIds.size }}</span>
         </span>
       </div>
-      <div v-if="cyError" class="panel err-panel">
-        <p class="err">拓扑图渲染失败：{{ cyError }}</p>
-        <p class="muted">请检查 cytoscape 依赖是否正确安装，或刷新页面重试。页面其余功能不受影响。</p>
-      </div>
-      <div v-else ref="cyContainer" class="cy-canvas"></div>
-      <div class="legend">
-        <span class="legend-item"><i class="dot dot-normal"></i>正常节点</span>
-        <span class="legend-item"><i class="dot dot-anomaly"></i>异常节点（红底 + 粗边框）</span>
-        <span class="legend-item"><i class="dot dot-selected"></i>选中节点/边（金框）</span>
+      <div class="topo-wrap">
+        <div class="topo-main">
+          <div v-if="cyError" class="panel err-panel">
+            <p class="err">拓扑图渲染失败：{{ cyError }}</p>
+            <p class="muted">请检查 cytoscape 依赖是否正确安装，或刷新页面重试。页面其余功能不受影响。</p>
+          </div>
+          <div v-else ref="cyContainer" class="cy-canvas"></div>
+        </div>
+        <div class="topo-side">
+          <h4>节点状态构成</h4>
+          <BaseChart v-if="nodeStatusCounts.length" :option="statusOption" :height="200" />
+          <div v-else class="chart-empty">暂无节点</div>
+          <div class="legend">
+            <span class="legend-item"><i class="dot dot-normal"></i>正常节点</span>
+            <span class="legend-item"><i class="dot dot-anomaly"></i>异常节点（红移脉冲）</span>
+            <span class="legend-item"><i class="dot dot-selected"></i>选中节点/边（金框）</span>
+          </div>
+        </div>
       </div>
 
       <div class="detail-panel">
@@ -624,11 +707,16 @@ onMounted(async () => {
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .panel-head h3 { margin: 0; border-left: 3px solid #2563eb; padding-left: 10px; }
 .cy-canvas { height: 520px; width: 100%; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafbfc; }
+.topo-wrap { display: flex; gap: 16px; align-items: stretch; }
+.topo-main { flex: 1; min-width: 0; }
+.topo-side { width: 250px; flex-shrink: 0; padding-left: 16px; border-left: 1px dashed rgba(148, 163, 184, 0.16); }
+.topo-side h4 { margin: 0 0 4px; font-size: 14px; color: #c7d3e6; }
 .legend { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; color: #374151; flex-wrap: wrap; }
+.topo-side .legend { flex-direction: column; gap: 8px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #1d4ed8; background: #2563eb; }
-.dot-anomaly { background: #dc2626; border-color: #7f1d1d; border-width: 3px; }
-.dot-selected { background: #f59e0b; border-color: #b45309; border-width: 3px; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #67e8f9; background: #0e7490; }
+.dot-anomaly { background: #fb7185; border-color: #fecdd3; border-width: 3px; }
+.dot-selected { background: #fbbf24; border-color: #fde68a; border-width: 3px; }
 .err-panel { background: #fef2f2; border-color: #fecaca; }
 .detail-panel { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e5e7eb; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }

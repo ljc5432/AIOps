@@ -17,6 +17,7 @@ from aiops_platform.db.models_data import EntityMapping, MetricRecord
 from aiops_platform.db.models_detection import DetectionResult
 from aiops_platform.db.session import get_session_factory
 from aiops_platform.modules.detection import load_detectors, registry
+from aiops_platform.modules.detection.base import FeatureBlock
 from aiops_platform.modules.detection.evaluation import compute_metrics
 
 TERMINAL = {s.value for s in TaskStatus.terminal()}
@@ -125,6 +126,153 @@ def test_ac1_registry():
         registry.get("detector_does_not_exist")
     assert exc.value.error_code == "DETECTOR_NOT_FOUND"
     assert exc.value.http_status == 400
+
+
+def _feature_block(entities: list[str], feature_names: list[str], rows: list[list[float]]) -> FeatureBlock:
+    """按 entity-major 顺序构造特征块，便于在纯函数层验证检测语义。"""
+    n_times = len(rows) // len(entities)
+    times = [datetime(2026, 1, 1, 0, i) for i in range(n_times)]
+    return FeatureBlock(
+        dataset_version_id=None,
+        window_start=times[0],
+        window_end=times[-1],
+        entities=entities,
+        times=times,
+        feature_names=feature_names,
+        values=rows,
+    )
+
+
+def test_statistical_zero_variance_scale_and_score_normalization():
+    """零方差基线不能把同量级的微小漂移放大成异常，输出分数应统一有界。"""
+    load_detectors()
+    detector = registry.get("statistical_zscore")()
+    time_shift = [[187646000.0], [187646000.0]]  # 大基数上 +0.013%，不是故障
+    real_shift = [[110.0], [110.0]]  # +10%，应被检出
+    from_zero = [[0.133], [0.133]]  # 零基线出现非零值，应被检出
+    features = _feature_block(
+        ["stable_large", "real_shift", "zero_baseline"],
+        ["mem"],
+        [[187621000.0]] * 5 + time_shift + [[100.0]] * 5 + real_shift + [[0.0]] * 5 + from_zero,
+    )
+
+    rows = detector.detect(features)
+    by_entity_time = {(r.subject_id, r.start_time): r for r in rows}
+    stable = by_entity_time[("stable_large", features.times[-1])]
+    shifted = by_entity_time[("real_shift", features.times[-1])]
+    zero_baseline = by_entity_time[("zero_baseline", features.times[-1])]
+
+    # 25,000 / 187,621,000 ≈ 0.013%，旧实现得到 z=2.5e13
+    assert stable.predicted_label == "NORMAL"
+    assert stable.raw_score < 1.0
+    # 100 → 110 是 10% 偏移，使用 1% 相对方差下界后 z=10；多指标仅 1 票但属于强信号
+    assert shifted.predicted_label == "ANOMALOUS"
+    assert shifted.raw_score == pytest.approx(10.0)
+    assert shifted.anomaly_score == pytest.approx(10.0 / 11.0)
+    assert zero_baseline.predicted_label == "ANOMALOUS"
+    for row in rows:
+        assert row.anomaly_score is None or 0.0 <= row.anomaly_score <= 1.0
+        assert row.source_refs["normalization"] == "z/(1+z)"
+
+
+def test_statistical_single_point_moderate_spike_suppressed_but_severe_allowed():
+    """中等强度单点毛刺降级为 NORMAL；强信号单点仍应检出（真实故障可能只持续一个窗口）。"""
+    load_detectors()
+    detector = registry.get("statistical_zscore")()
+    features = _feature_block(
+        ["moderate_spike", "severe_spike"],
+        ["a", "b"],
+        [[100.0, 100.0]] * 5 + [[104.0, 104.0]] + [[100.0, 100.0]] * 2
+        + [[100.0, 100.0]] * 5 + [[110.0, 100.0]] + [[100.0, 100.0]] * 2,
+    )
+
+    rows = detector.detect(features)
+    moderate = next(
+        r for r in rows if r.subject_id == "moderate_spike" and r.start_time == features.times[5]
+    )
+    severe = next(
+        r for r in rows if r.subject_id == "severe_spike" and r.start_time == features.times[5]
+    )
+
+    assert moderate.raw_score == pytest.approx(4.0)
+    assert moderate.source_refs["metric_votes"] == 2
+    assert moderate.source_refs["candidate"] is True
+    assert moderate.source_refs["severe"] is False
+    assert moderate.predicted_label == "NORMAL"
+    assert severe.raw_score == pytest.approx(10.0)
+    assert severe.source_refs["severe"] is True
+    assert severe.predicted_label == "ANOMALOUS"
+
+
+def test_statistical_robust_baseline_ignores_reference_outliers():
+    """参考窗口内的既有尖峰不应抬高基线上限，从而掩盖随后的持续故障。"""
+    load_detectors()
+    detector = registry.get("statistical_zscore")()
+    # 前 5 分钟含 0.402 的历史尖峰；均值/标准差不稳健时后续 0.25 只剩 z≈0.9
+    features = _feature_block(
+        ["latency"],
+        ["l90"],
+        [[0.084], [0.039], [0.035], [0.025], [0.402]]
+        + [[0.252], [0.223], [0.228]]
+        + [[0.03]] * 3,
+    )
+
+    rows = detector.detect(features)
+    fault = next(r for r in rows if r.start_time == features.times[5])
+    assert fault.raw_score > 6.0
+    assert fault.predicted_label == "ANOMALOUS"
+
+
+def test_statistical_requires_multi_metric_votes_for_moderate_signal():
+    """中等强度信号需要多指标共同越界；单指标孤立越界不足以判异常。"""
+    load_detectors()
+    detector = registry.get("statistical_zscore")()
+    features = _feature_block(
+        ["single_metric", "two_metrics"],
+        ["a", "b"],
+        (
+            [[100.0, 100.0]] * 5 + [[104.0, 100.0]] * 2
+            + [[100.0, 100.0]] * 5 + [[104.0, 104.0]] * 2
+        ),
+    )
+
+    rows = detector.detect(features)
+    single = [r for r in rows if r.subject_id == "single_metric"]
+    both = [r for r in rows if r.subject_id == "two_metrics"]
+
+    assert single[-1].raw_score == pytest.approx(4.0)
+    assert single[-1].source_refs["metric_votes"] == 1
+    assert all(r.predicted_label == "NORMAL" for r in single)
+    assert both[-1].source_refs["metric_votes"] == 2
+    assert both[-1].predicted_label == "ANOMALOUS"
+    assert both[-2].predicted_label == "ANOMALOUS"
+
+
+def test_features_aggregate_samples_within_minute_by_mean():
+    """同一分钟多条原始采样取均值，而不是按读取顺序覆盖。"""
+    from aiops_platform.modules.detection.features import build_feature_block
+
+    db = _session()
+    try:
+        for minute, values in ((0, [100.0, 200.0]), (1, [300.0])):
+            for v in values:
+                db.add(
+                    MetricRecord(
+                        dataset_version_id="dsv_feature_test",
+                        entity_id="ent_feature_test",
+                        metric_name="cpu",
+                        event_time=datetime(2026, 1, 1, 0, minute),
+                        metric_value=v,
+                    )
+                )
+        db.commit()
+        fb = build_feature_block(db, "dsv_feature_test")
+    finally:
+        db.close()
+
+    assert fb.entities == ["ent_feature_test"]
+    assert [row[0] for row in fb.values] == [pytest.approx(150.0), pytest.approx(300.0)]
+    assert fb.metadata["time_aggregation"] == "mean of raw samples within each 1-min window"
 
 
 # ---------------- AC-2: 基础检测在真实数据上运行并产出结果 ----------------

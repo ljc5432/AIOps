@@ -1,0 +1,11 @@
+# 嵌入模型权重由运行期只读挂载提供，不进入构建上下文
+deploy/models/
+
+# 本地依赖与构建产物
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+**/dist/
+logs/
+*.log
+.git/

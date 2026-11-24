@@ -103,13 +103,16 @@ _SCENARIO_EDGES = [
 ]
 
 
-def _pt(entity_id, start, score, end=None, metrics_used=("cpu",)):
+def _pt(entity_id, start, score, end=None, metrics_used=("cpu",), raw=None):
+    refs = {"metrics_used": list(metrics_used)}
+    if raw is not None:
+        refs["raw_score"] = raw
     return AnomalyPoint(
         entity_id=entity_id,
         start_time=start,
         end_time=end or (start + timedelta(minutes=1)),
         anomaly_score=score,
-        source_refs={"metrics_used": list(metrics_used)},
+        source_refs=refs,
     )
 
 
@@ -193,16 +196,139 @@ def test_tr2_7_payment_db_rank_one():
 def test_tr2_8_rank_explainability_rubric():
     """TR2.8 / AC11：打分依据在代码中清晰表达，与 evidence 项一一对应（自评分 ≥1）。"""
     src = inspect.getsource(corr.ranker)
-    for kw in ("depended_by_count", "is_sink", "onset_bonus", "normalized_anomaly_score", "has_early_alert"):
+    for kw in (
+        "depended_by_ratio",
+        "propagates_to_ratio",
+        "onset_bonus",
+        "normalized_anomaly_score",
+        "persistence_ratio",
+        "has_early_alert",
+    ):
         assert kw in src, f"ranker 源码缺少打分依据说明: {kw}"
     adj = build_adjacency(_SCENARIO_EDGES)
     alerts = [AlertEvent("payment-db", datetime(2026, 1, 15, 10, 5), "ALERT")]
     top = rank_candidates(_scenario_points(), adj, alerts)[0]
     types = {e["type"] for e in top.evidence}
     assert "metric" in types      # 对应 normalized_anomaly_score
-    assert "topology" in types    # 对应 depended_by_count / is_sink
+    assert "persistence" in types  # 对应 persistence_ratio
+    assert "topology" in types    # 对应 depended_by_ratio / propagates_to_ratio
     assert "event" in types       # 对应 has_early_alert
     assert "time" in types        # 对应 onset_bonus（打分加项与 evidence 严格 1:1）
+
+
+# ---------- 回归：双向拓扑打分（RCAEval 中游根因，替代旧 sink 偏好） ----------
+
+# RCAEval RE2-OB 形状：入口 → 中游根因 → 下游依赖，另有叶子数据库
+_RCAEVAL_EDGES = [
+    ("frontend", "checkoutservice"),
+    ("frontend", "productcatalogservice"),
+    ("checkoutservice", "paymentservice"),
+    ("checkoutservice", "emailservice"),
+    ("paymentservice", "payment-db"),
+]
+
+
+def _rcaeval_points():
+    """中游 checkoutservice 最早异常；入口与末端依赖均被波及。"""
+    base = datetime(2026, 1, 15, 10, 0)
+    return [
+        _pt("checkoutservice", base + timedelta(minutes=5), 0.90),
+        _pt("frontend", base + timedelta(minutes=6), 0.95),
+        _pt("productcatalogservice", base + timedelta(minutes=6), 0.80),
+        _pt("paymentservice", base + timedelta(minutes=7), 0.85),
+        _pt("emailservice", base + timedelta(minutes=7), 0.70),
+        _pt("payment-db", base + timedelta(minutes=8), 0.60),
+    ]
+
+
+def test_regression_midchain_root_outranks_sink_leaf():
+    """回归：中游根因 checkoutservice 应排在所有末端叶子之前。
+
+    旧公式给 sink 叶子 +5，把 payment-db 排到中游根因之前（checkout rank=5）；
+    双向拓扑公式使其升至第 2；拓扑改为按异常实体比例归一化后升至第 1。
+    """
+    cands = rank_candidates(_rcaeval_points(), build_adjacency(_RCAEVAL_EDGES))
+    ranks = {c.entity_id: c.rank for c in cands}
+    assert ranks["checkoutservice"] == 1
+    for leaf in ("payment-db", "paymentservice", "emailservice", "productcatalogservice"):
+        assert ranks[leaf] > ranks["checkoutservice"], f"{leaf} 不应排在根因之前: {ranks}"
+
+    topo = next(e for e in next(c for c in cands if c.entity_id == "checkoutservice").evidence if e["type"] == "topology")
+    assert "depended_by=1" in topo["summary"]
+    assert "propagates_to=3" in topo["summary"]
+    # 旧 sink 字段不再出现在证据里，避免打分项与证据不一致
+    assert "is_sink" not in topo["summary"]
+
+
+def test_regression_core_scenario_root_still_rank_one():
+    """回归：双向打分不得让 core_scenario 的 payment-db 失去第 1。"""
+    adj = build_adjacency(_SCENARIO_EDGES)
+    alerts = [AlertEvent("payment-db", datetime(2026, 1, 15, 10, 5), "ALERT")]
+    cands = rank_candidates(_scenario_points(), adj, alerts)
+    assert cands[0].entity_id == "payment-db"
+    # api-gateway 传播范围最大（3），但未被依赖，分数仍低于 payment-db（被依赖 3）
+    gateway = next(c for c in cands if c.entity_id == "api-gateway")
+    assert gateway.rank > 1
+
+
+def test_regression_persistence_outranks_single_window_spike():
+    """持续多个窗口的实体应排在单窗口高分毛刺之前（对应 TT loss 的真实特征）。
+
+    旧公式只看 max anomaly_score 与拓扑，单窗口毛刺容易靠高分/拓扑领先；
+    加入 persistence_ratio 后，持续异常的根因实体排序更高。
+    """
+    base = datetime(2026, 1, 15, 10, 0)
+    points = [
+        _pt("sustained-service", base + timedelta(minutes=i), 0.60, raw=4.0 + i)
+        for i in range(10)
+    ]
+    points.append(_pt("spike-service", base + timedelta(minutes=3), 0.99, raw=40.0))
+
+    cands = rank_candidates(points)
+    ranks = {c.entity_id: c.rank for c in cands}
+    assert ranks["sustained-service"] == 1
+    assert ranks["spike-service"] == 2
+    persist = next(
+        e for e in next(c for c in cands if c.entity_id == "sustained-service").evidence
+        if e["type"] == "persistence"
+    )
+    assert "anomalous_windows=10/10" in persist["summary"]
+
+
+def test_regression_same_onset_entities_share_onset_bonus():
+    """回归：同分钟 onset 的实体必须共享同一档加分，不能按随机 entity_id 打破并列。
+
+    ingest 生成的 entity_id 是随机 UUID；旧实现用 (onset, entity_id) 排序，同一分钟异常的
+    多个实体会随机拿到 +3/+2/+1/0，导致同一数据集重复运行排名抖动。
+    """
+    base = datetime(2026, 1, 15, 10, 5)
+    points = [
+        _pt("ent-c", base, 0.90),
+        _pt("ent-a", base, 0.90),
+        _pt("ent-b", base, 0.90),
+    ]
+    cands = rank_candidates(points)
+    summaries = {
+        c.entity_id: next(e["summary"] for e in c.evidence if e["type"] == "time")
+        for c in cands
+    }
+    assert all("onset_rank=1" in s for s in summaries.values())
+
+
+def test_regression_extreme_raw_outlier_is_winsorized():
+    """回归：单个极端离群 raw（如网络丢包的 1e12）不应把其余实体归一化压到接近 0。
+
+    旧实现除以全局 max raw，1e12 会把 2e4 级实体压到约 0.36；
+    p90 缩尾后应保留其相对强度（>0.45），且多数普通实体仍接近 0。
+    """
+    norms = corr.ranker._normalized_raw_scores(
+        {"extreme": 1e12, "strong": 2e4, "a": 10.0, "b": 10.0, "c": 10.0}
+    )
+    assert norms["extreme"] == 1.0
+    assert norms["strong"] > 0.45
+    assert norms["a"] < 0.2
+    assert corr.ranker._normalized_raw_scores({}) == {}
+    assert corr.ranker._normalized_raw_scores({"only": 5.0}) == {"only": 1.0}
 
 
 # ---------- Task 3: Celery 异步任务 + 持久化编排 ----------

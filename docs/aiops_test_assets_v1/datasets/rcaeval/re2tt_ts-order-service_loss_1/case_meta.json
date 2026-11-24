@@ -1,0 +1,17 @@
+{
+  "case": "re2tt_ts-order-service_loss_1",
+  "dataset": "RE2-TT",
+  "system_name": "Train Ticket",
+  "root_cause_service": "ts-order-service",
+  "fault": "loss",
+  "fault_description": "Network loss",
+  "fault_index": 1,
+  "inject_time": 1705988266,
+  "source": "RCAEval (https://huggingface.co/datasets/phamquiluan/RCAEval)",
+  "trace_included": false,
+  "metrics_resolution_s": 5,
+  "metrics_points": 289,
+  "logs_retained": 5000,
+  "holdout": true,
+  "note": "held-out：未参与 ranker 权重调参，仅用于最终复测"
+}

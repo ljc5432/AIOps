@@ -1,0 +1,49 @@
+groups:
+  - name: aiops-platform
+    rules:
+      - alert: BackendDown
+        expr: up{job="aiops-backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "后端实例不可达"
+          description: "Prometheus 连续 2 分钟无法抓取 /metrics，检查 deploy-backend-1 状态与日志。"
+
+      - alert: Http5xxRateHigh
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "5xx 比例超过 5%"
+          description: "近 10 分钟 5xx 占比持续高于 5%，请检查后端异常日志与依赖服务。"
+
+      - alert: TaskFailureHigh
+        expr: sum(rate(task_runs_total{status="failed"}[15m])) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "任务失败率过高"
+          description: "近 15 分钟失败任务速率超过 0.2/s，请检查 worker 日志与失败任务的 error_summary。"
+
+      - alert: LlmErrorHigh
+        expr: sum(rate(llm_requests_total{status="error"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM 调用错误率升高"
+          description: "LLM 错误请求持续出现，检查 API Key 配额、网络与模型服务可用性。"
+
+      - alert: LlmTokenSpike
+        expr: sum(rate(llm_tokens_total[10m])) > 5000
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "LLM token 消耗异常升高"
+          description: "近 10 分钟 token 速率超过 5000/s，确认是否存在异常调用或刷接口。"

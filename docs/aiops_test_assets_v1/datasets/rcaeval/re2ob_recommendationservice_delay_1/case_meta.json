@@ -1,0 +1,17 @@
+{
+  "case": "re2ob_recommendationservice_delay_1",
+  "dataset": "RE2-OB",
+  "system_name": "Online Boutique",
+  "root_cause_service": "recommendationservice",
+  "fault": "delay",
+  "fault_description": "Network delay",
+  "fault_index": 1,
+  "inject_time": 1705400377,
+  "source": "RCAEval (https://huggingface.co/datasets/phamquiluan/RCAEval)",
+  "trace_included": false,
+  "metrics_resolution_s": 5,
+  "metrics_points": 289,
+  "logs_retained": 5000,
+  "holdout": true,
+  "note": "held-out：未参与 ranker 权重调参，仅用于最终复测"
+}

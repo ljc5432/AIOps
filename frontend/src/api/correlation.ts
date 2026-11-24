@@ -52,6 +52,29 @@ export interface CorrelationRunDetail {
   candidates: RootCauseCandidate[]
 }
 
+/** 根因 Top-k 离线评价指标（由后端评价脚本写入，前端只读展示）。 */
+export interface CorrelationMetrics {
+  expected_root_cause?: string
+  predicted_top1?: string | null
+  predicted_top1_score?: number | null
+  candidate_count?: number
+  n_unmapped?: number
+  root_cause_rank?: number | null
+  top1_hit?: boolean
+  top3_hit?: boolean
+  impacted_recall?: number | null
+  path_coverage?: number | null
+  [key: string]: unknown
+}
+
+export interface CorrelationEvaluation {
+  evaluation_id: string
+  correlation_run_id: string
+  label_source: string | null
+  metrics: CorrelationMetrics | null
+  created_at: string
+}
+
 export function listRuns(): Promise<CorrelationRunList> {
   return http<CorrelationRunList>('/api/correlation/runs')
 }
@@ -65,4 +88,9 @@ export function createRun(detectionRunId: string): Promise<TaskRun> {
     method: 'POST',
     body: JSON.stringify({ detection_run_id: detectionRunId }),
   })
+}
+
+/** 该关联运行最新的根因 Top-k 离线评价；未评价时为 null。 */
+export function getRunEvaluation(runId: string): Promise<CorrelationEvaluation | null> {
+  return http<CorrelationEvaluation | null>(`/api/correlation/runs/${runId}/evaluation`)
 }

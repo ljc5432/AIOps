@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import BaseChart from '../components/BaseChart.vue'
+import { verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import { listRuns as listCorrelationRuns, type CorrelationRun } from '../api/correlation'
 import { getTask, type TaskRun } from '../api/tasks'
 import {
@@ -156,6 +158,73 @@ const reasoning = computed(() => detailReport.value?.reasoning ?? '')
 const uncertainty = computed(() => detailReport.value?.uncertainty ?? '')
 const toConfirm = computed<string[]>(() => detailReport.value?.to_confirm ?? [])
 
+// ---------- 量化视图：事实/推理计数 + 证据来源 + 工具调用条数 ----------
+const factTiles = computed(() => [
+  { label: '故障现象', value: phenomena.value.length, hint: '结构化现象条目' },
+  { label: '事实证据', value: evidence.value.length, hint: '可追溯引用（facts）' },
+  { label: '推理候选', value: candidates.value.length, hint: '根因排序候选（inference）' },
+  { label: '待确认', value: toConfirm.value.length, hint: '需人工核实事项' },
+])
+
+const evidenceTypeCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const e of evidence.value) {
+    const key = e.ref_type || 'unknown'
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+})
+
+const evidenceOption = computed<EChartsOption>(() => ({
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+  series: [
+    {
+      type: 'pie',
+      radius: ['50%', '72%'],
+      center: ['50%', '44%'],
+      label: { show: false },
+      data: evidenceTypeCounts.value,
+    },
+  ],
+}))
+
+const toolCallRows = computed(() =>
+  detailToolCalls.value.map((tc, i) => ({
+    label: `#${i + 1} ${tc.tool}`,
+    count: itemsCount(tc),
+    available: tc.available,
+  })),
+)
+
+const toolCallOption = computed<EChartsOption>(() => {
+  const rows = [...toolCallRows.value].reverse()
+  return {
+    grid: { left: 8, right: 28, top: 10, bottom: 8, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    xAxis: { type: 'value', minInterval: 1 },
+    yAxis: { type: 'category', data: rows.map((r) => r.label), axisLabel: { fontSize: 11 } },
+    series: [
+      {
+        type: 'bar',
+        barMaxWidth: 20,
+        data: rows.map((r) => ({
+          value: r.count,
+          itemStyle: {
+            borderRadius: [0, 4, 4, 0],
+            color: r.available
+              ? verticalGradient('rgba(34,211,238,.9)', 'rgba(34,211,238,.15)')
+              : 'rgba(148,163,184,.35)',
+          },
+        })),
+        label: { show: true, position: 'right', color: '#a8b3c7', fontSize: 11 },
+      },
+    ],
+  }
+})
+
 onMounted(loadAll)
 </script>
 
@@ -244,6 +313,44 @@ onMounted(loadAll)
               <p v-if="topCandidate.uncertainty" class="muted kv-top-note">{{ topCandidate.uncertainty }}</p>
             </div>
           </div>
+
+          <!-- 量化视图 -->
+          <template v-if="detailReport">
+            <div class="panel">
+              <h3>量化视图</h3>
+              <p class="chart-note">
+                事实（可追溯证据）与推理（候选根因）分开计数，避免把模型推断当作已证事实。
+              </p>
+              <div class="stat-tiles">
+                <div v-for="t in factTiles" :key="t.label" class="stat-tile">
+                  <div class="stat-label">{{ t.label }}</div>
+                  <div class="stat-value">{{ t.value }}</div>
+                  <div class="stat-hint">{{ t.hint }}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-grid chart-grid-2">
+              <div class="panel chart-card">
+                <h4>证据来源构成</h4>
+                <BaseChart
+                  v-if="evidenceTypeCounts.length"
+                  :option="evidenceOption"
+                  :height="250"
+                />
+                <div v-else class="chart-empty">暂无证据</div>
+              </div>
+              <div class="panel chart-card">
+                <h4>工具调用条数（按调用顺序）</h4>
+                <BaseChart
+                  v-if="toolCallRows.length"
+                  :option="toolCallOption"
+                  :height="250"
+                />
+                <div v-else class="chart-empty">无工具调用记录</div>
+              </div>
+            </div>
+          </template>
 
           <div v-if="detailReport" class="panel">
             <h3>故障现象</h3>

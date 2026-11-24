@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import BaseChart from '../components/BaseChart.vue'
+import { verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import {
   createRun,
   getRun,
+  getRunEvaluation,
   listRuns,
   type AnomalyEvent,
+  type CorrelationEvaluation,
   type CorrelationRun,
   type RootCauseCandidate,
 } from '../api/correlation'
@@ -23,6 +27,8 @@ const detailError = ref('')
 const events = ref<AnomalyEvent[]>([])
 const candidates = ref<RootCauseCandidate[]>([])
 const detailRun = ref<CorrelationRun | null>(null)
+const evaluation = ref<CorrelationEvaluation | null>(null)
+const evalLoading = ref(false)
 
 // 触发关联：检测运行下拉（仅 SUCCEEDED）+ 触发按钮 + 轮询
 const detectionRuns = ref<DetectionRun[]>([])
@@ -61,11 +67,17 @@ async function selectRun(runId: string) {
   selectedId.value = runId
   detailLoading.value = true
   detailError.value = ''
+  evaluation.value = null
+  evalLoading.value = true
   try {
-    const res = await getRun(runId)
+    const [res, evalRes] = await Promise.all([
+      getRun(runId),
+      getRunEvaluation(runId).catch(() => null),
+    ])
     detailRun.value = res.run
     events.value = res.events
     candidates.value = res.candidates
+    evaluation.value = evalRes
   } catch (e) {
     detailError.value = (e as Error).message
     detailRun.value = null
@@ -73,6 +85,7 @@ async function selectRun(runId: string) {
     candidates.value = []
   } finally {
     detailLoading.value = false
+    evalLoading.value = false
   }
 }
 
@@ -181,6 +194,183 @@ function scorePct(c: RootCauseCandidate): number {
   return Math.min(100, Math.round((c.score / max) * 100))
 }
 
+// ---------- 量化视图：候选分值 / 证据构成 / 事件时间带 / 离线评价 ----------
+const evalMetrics = computed(() => evaluation.value?.metrics ?? null)
+
+const corrTiles = computed(() => {
+  const m = evalMetrics.value
+  if (!m) return []
+  const rank = m.root_cause_rank
+  const recall = m.impacted_recall
+  const coverage = m.path_coverage
+  return [
+    {
+      label: '根因排名',
+      value: typeof rank === 'number' ? `#${rank}` : '—',
+      hint: m.expected_root_cause || '真值根因',
+    },
+    {
+      label: 'Top1 命中',
+      value: m.top1_hit === true ? '命中' : m.top1_hit === false ? '未命中' : '—',
+      hint: m.predicted_top1 || '预测 Top1',
+    },
+    {
+      label: '影响面召回',
+      value: typeof recall === 'number' ? recall.toFixed(3) : '—',
+      hint: 'impacted_recall',
+    },
+    {
+      label: '路径覆盖',
+      value: typeof coverage === 'number' ? coverage.toFixed(3) : '—',
+      hint: 'path_coverage',
+    },
+  ]
+})
+
+const evidenceTypeCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const c of candidates.value) {
+    for (const e of c.evidence) counts.set(e.type, (counts.get(e.type) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+})
+
+const scoreRankOption = computed<EChartsOption>(() => {
+  const rows = [...candidates.value].sort((a, b) => b.rank - a.rank)
+  return {
+    grid: { left: 8, right: 36, top: 10, bottom: 8, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: unknown) => {
+        const arr = params as { dataIndex: number }[]
+        const c = rows[arr[0]?.dataIndex ?? 0]
+        if (!c) return ''
+        return `rank ${c.rank} · ${c.entity_name || shortId(c.entity_id)}<br/>score ${c.score}`
+      },
+    },
+    xAxis: { type: 'value' },
+    yAxis: {
+      type: 'category',
+      data: rows.map((r) => `#${r.rank} ${r.entity_name || shortId(r.entity_id)}`),
+      axisLabel: { fontSize: 11 },
+    },
+    series: [
+      {
+        type: 'bar',
+        barMaxWidth: 22,
+        data: rows.map((r) => ({
+          value: r.score,
+          itemStyle: {
+            borderRadius: [0, 4, 4, 0],
+            color:
+              r.rank === 1
+                ? verticalGradient('rgba(52,211,153,.95)', 'rgba(52,211,153,.2)')
+                : verticalGradient('rgba(34,211,238,.85)', 'rgba(34,211,238,.15)'),
+          },
+        })),
+        label: { show: true, position: 'right', color: '#a8b3c7', fontSize: 11 },
+      },
+    ],
+  }
+})
+
+const evidenceOption = computed<EChartsOption>(() => ({
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+  series: [
+    {
+      type: 'pie',
+      radius: ['50%', '72%'],
+      center: ['50%', '44%'],
+      label: { show: false },
+      data: evidenceTypeCounts.value,
+    },
+  ],
+}))
+
+function severityColor(s: string | null): string {
+  if (s === 'HIGH') return 'rgba(251,113,133,.9)'
+  if (s === 'MEDIUM') return 'rgba(251,191,36,.9)'
+  if (s === 'LOW') return 'rgba(96,165,250,.9)'
+  return 'rgba(148,163,184,.8)'
+}
+
+const timelineEvents = computed(() =>
+  [...events.value].sort(
+    (a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime(),
+  ),
+)
+
+const eventTimelineOption = computed<EChartsOption>(() => {
+  const evs = timelineEvents.value
+  if (!evs.length) return {}
+  const t0 = Math.min(...evs.map((ev) => new Date(ev.event_start).getTime()))
+  const rows = evs.map((ev) => {
+    const start = new Date(ev.event_start).getTime()
+    const end = new Date(ev.event_end).getTime()
+    return {
+      ev,
+      offset: Math.max(0, (start - t0) / 60000),
+      duration: Math.max((end - start) / 60000, 0.2),
+    }
+  })
+  const span = Math.max(...rows.map((r) => r.offset + r.duration), 1)
+  const fmtOffset = (minutes: number): string => {
+    const d = new Date(t0 + minutes * 60000)
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+  return {
+    grid: { left: 8, right: 28, top: 12, bottom: 28, containLabel: true },
+    tooltip: {
+      trigger: 'item',
+      formatter: (params: unknown) => {
+        const p = params as { dataIndex: number }
+        const r = rows[p.dataIndex]
+        if (!r) return ''
+        return `${fmtTime(r.ev.event_start)} → ${fmtTime(r.ev.event_end)}<br/>严重度 ${
+          r.ev.severity || '—'
+        }<br/>参与 ${r.ev.participant_names.join(', ') || '—'}`
+      },
+    },
+    xAxis: {
+      type: 'value',
+      min: 0,
+      max: span,
+      axisLabel: { formatter: (v: number) => fmtOffset(v) },
+    },
+    yAxis: {
+      type: 'category',
+      data: evs.map((_, i) => `事件 ${i + 1}`),
+      axisLabel: { fontSize: 11 },
+    },
+    series: [
+      {
+        name: '起点',
+        type: 'bar',
+        stack: 'event',
+        barMaxWidth: 16,
+        silent: true,
+        itemStyle: { color: 'transparent' },
+        emphasis: { disabled: true },
+        data: rows.map((r) => r.offset),
+      },
+      {
+        name: '持续时间',
+        type: 'bar',
+        stack: 'event',
+        barMaxWidth: 16,
+        data: rows.map((r) => ({
+          value: r.duration,
+          itemStyle: { color: severityColor(r.ev.severity), borderRadius: 8 },
+        })),
+      },
+    ],
+  }
+})
+
 onMounted(() => {
   void loadRuns()
   void loadDetectionRuns()
@@ -272,6 +462,44 @@ onMounted(() => {
                 <span class="muted mono">score {{ topCandidate.score }}</span>
               </div>
               <p v-if="topCandidate.uncertainty" class="muted kv-top-note">{{ topCandidate.uncertainty }}</p>
+            </div>
+          </div>
+
+          <!-- 量化视图 -->
+          <div class="panel">
+            <div class="panel-head">
+              <h3>离线评价（根因 Top-k）</h3>
+              <span v-if="evaluation" class="badge badge-purple">
+                {{ evaluation.label_source || '真值对齐' }}
+              </span>
+              <span v-else class="badge badge-gray">待评价</span>
+            </div>
+            <div v-if="corrTiles.length" class="stat-tiles">
+              <div v-for="t in corrTiles" :key="t.label" class="stat-tile">
+                <div class="stat-label">{{ t.label }}</div>
+                <div class="stat-value" style="font-size: 20px">{{ t.value }}</div>
+                <div class="stat-hint">{{ t.hint }}</div>
+              </div>
+            </div>
+            <p v-else-if="evalLoading" class="muted">加载评价结果…</p>
+            <p v-else class="muted">该关联运行尚未写入离线评价。</p>
+          </div>
+
+          <div class="chart-grid chart-grid-2">
+            <div class="panel chart-card">
+              <h4>根因候选分值排序</h4>
+              <BaseChart v-if="candidates.length" :option="scoreRankOption" :height="260" />
+              <div v-else class="chart-empty">无根因候选</div>
+            </div>
+            <div class="panel chart-card">
+              <h4>证据类型构成</h4>
+              <BaseChart v-if="evidenceTypeCounts.length" :option="evidenceOption" :height="260" />
+              <div v-else class="chart-empty">暂无证据</div>
+            </div>
+            <div class="panel chart-card chart-span-2">
+              <h4>异常事件时间带</h4>
+              <BaseChart v-if="events.length" :option="eventTimelineOption" :height="260" />
+              <div v-else class="chart-empty">无异常事件</div>
             </div>
           </div>
 

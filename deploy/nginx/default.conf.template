@@ -1,0 +1,83 @@
+# ---- 限流（http 上下文，按客户端 IP）----
+limit_req_zone $binary_remote_addr zone=auth_login:10m rate=6r/m;
+limit_req_zone $binary_remote_addr zone=chat:10m rate=20r/m;
+limit_req_zone $binary_remote_addr zone=api:10m rate=120r/m;
+limit_req_status 429;
+
+# HTTP：仅保留健康检查，其余强制跳转 HTTPS
+server {
+    listen 80;
+    server_name _;
+
+    location = /health {
+        proxy_pass http://backend:8000;
+    }
+
+    location / {
+        return 301 https://$host:${TLS_REDIRECT_PORT}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # 数据集上传经 /api 反代，默认 1m 会 413；放宽到 100m
+    client_max_body_size 100m;
+
+    ssl_certificate /etc/nginx/certs/server.crt;
+    ssl_certificate_key /etc/nginx/certs/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # 安全响应头（作用于本 server 下未单独声明 add_header 的 location）
+    add_header Strict-Transport-Security "max-age=15552000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+
+    location = /api/auth/login {
+        limit_req zone=auth_login burst=5 nodelay;
+        proxy_pass http://backend:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 对话流式接口（SSE）：关闭缓冲与缓存，确保增量实时下发且响应结束后连接正确关闭，
+    # 避免客户端 fetch 出现 lingering 连接被后续请求中止（net::ERR_ABORTED）。
+    location /api/chat/ {
+        limit_req zone=chat burst=10 nodelay;
+        proxy_pass http://backend:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+    }
+
+    location /api/ {
+        limit_req zone=api burst=60 nodelay;
+        proxy_pass http://backend:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /health {
+        proxy_pass http://backend:8000;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

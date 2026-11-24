@@ -6,9 +6,13 @@
 """
 from __future__ import annotations
 
+import time
 from typing import Iterator, Protocol
 
 from ...config import get_settings
+from ...core.metrics import record_llm_call
+
+_MOCK_MODEL = "mock"
 
 
 class LLMClient(Protocol):
@@ -36,17 +40,24 @@ class MockLLM:
         self.calls: list[dict] = []
 
     def complete(self, prompt: str, system: str | None = None) -> str:
+        start = time.perf_counter()
         self.calls.append({"prompt": prompt, "system": system})
+        record_llm_call(_MOCK_MODEL, "complete", "success", time.perf_counter() - start)
         return self._response
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
+        start = time.perf_counter()
         self.calls.append({"prompt": prompt, "system": system, "stream": True})
         text = self._response
-        if not text:
-            return
-        step = max(1, len(text) // 4)
-        for i in range(0, len(text), step):
-            yield text[i : i + step]
+        try:
+            if not text:
+                return
+            step = max(1, len(text) // 4)
+            for i in range(0, len(text), step):
+                yield text[i : i + step]
+        finally:
+            # Mock 不产生真实 token 用量，仅记录调用次数与耗时
+            record_llm_call(_MOCK_MODEL, "stream", "success", time.perf_counter() - start)
 
 
 class OpenAICompatibleLLM:
@@ -81,26 +92,61 @@ class OpenAICompatibleLLM:
         return messages
 
     def complete(self, prompt: str, system: str | None = None) -> str:
-        resp = self._client.chat.completions.create(
-            model=self._model,
-            messages=self._build_messages(prompt, system),
-            temperature=self._temperature,
+        start = time.perf_counter()
+        try:
+            resp = self._client.chat.completions.create(
+                model=self._model,
+                messages=self._build_messages(prompt, system),
+                temperature=self._temperature,
+            )
+        except Exception:
+            record_llm_call(self._model, "complete", "error", time.perf_counter() - start)
+            raise
+        usage = getattr(resp, "usage", None)
+        record_llm_call(
+            self._model,
+            "complete",
+            "success",
+            time.perf_counter() - start,
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
         )
         return resp.choices[0].message.content or ""
 
     def stream(self, prompt: str, system: str | None = None) -> Iterator[str]:
-        stream_resp = self._client.chat.completions.create(
-            model=self._model,
-            messages=self._build_messages(prompt, system),
-            temperature=self._temperature,
-            stream=True,
-        )
-        for chunk in stream_resp:
-            if not chunk.choices:
-                continue
-            delta = chunk.choices[0].delta.content
-            if delta:
-                yield delta
+        start = time.perf_counter()
+        usage = None
+        status = "success"
+        try:
+            stream_resp = self._client.chat.completions.create(
+                model=self._model,
+                messages=self._build_messages(prompt, system),
+                temperature=self._temperature,
+                stream=True,
+                # 流式默认不返回 usage；开启后末包携带 token 用量，便于计量
+                stream_options={"include_usage": True},
+            )
+            for chunk in stream_resp:
+                chunk_usage = getattr(chunk, "usage", None)
+                if chunk_usage is not None:
+                    usage = chunk_usage
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    yield delta
+        except Exception:
+            status = "error"
+            raise
+        finally:
+            record_llm_call(
+                self._model,
+                "stream",
+                status,
+                time.perf_counter() - start,
+                prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+                completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            )
 
 
 def get_llm() -> LLMClient:

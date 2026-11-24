@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import BaseChart from '../components/BaseChart.vue'
+import { type EChartsOption } from '../utils/chartTheme'
 import {
   getRun,
+  getRunEvaluation,
+  getRunHeatmap,
   getRunResults,
   listRuns,
+  type DetectionEvaluation,
+  type DetectionHeatmap,
   type DetectionResult,
   type DetectionRun,
 } from '../api/detection'
@@ -26,6 +32,9 @@ const selectedId = ref('')
 const runDetail = ref<DetectionRun | null>(null)
 const results = ref<DetectionResult[]>([])
 const resultsTotal = ref(0)
+const evaluation = ref<DetectionEvaluation | null>(null)
+const heatmap = ref<DetectionHeatmap | null>(null)
+const evalLoading = ref(false)
 
 const listLoading = ref(false)
 const listError = ref('')
@@ -105,6 +114,152 @@ const scoreStats = computed<{ min: number | null; max: number | null; avg: numbe
   return { min, max, avg }
 })
 
+/** 单场景合成数据的评价边界说明（必须与真实指标一起展示，避免误读）。 */
+const SINGLE_SCENARIO_NOTE =
+  '单场景合成数据；Recall=1.0 因整体判异常，AUC=1.0 不可外推，仅用于链路验证。'
+
+const evalTiles = computed(() => {
+  const m = evaluation.value?.metrics
+  if (!m) return []
+  const rows: { label: string; key: string }[] = [
+    { label: 'Precision', key: 'precision' },
+    { label: 'Recall', key: 'recall' },
+    { label: 'F1', key: 'f1' },
+    { label: 'AUC-ROC', key: 'auc_roc' },
+    { label: 'AUC-PR', key: 'auc_pr' },
+  ]
+  return rows.map((r) => {
+    const v = m[r.key]
+    return { label: r.label, value: typeof v === 'number' ? v.toFixed(4) : '—' }
+  })
+})
+
+const evalMatched = computed(() => {
+  const m = evaluation.value?.metrics
+  if (!m) return null
+  if (typeof m.matched === 'number') return m.matched
+  if (typeof m.tp === 'number' && typeof m.fp === 'number' && typeof m.fn === 'number') {
+    return m.tp + m.fp + m.fn
+  }
+  return null
+})
+
+/** 混淆矩阵：由离线评价的 tp/fp/fn（与 matched 推出的 tn）构成。 */
+const confusionCells = computed(() => {
+  const m = evaluation.value?.metrics
+  if (!m) return null
+  if (typeof m.tp !== 'number' || typeof m.fp !== 'number' || typeof m.fn !== 'number') return null
+  const matched = evalMatched.value ?? m.tp + m.fp + m.fn
+  const tn = Math.max(0, matched - m.tp - m.fp - m.fn)
+  return { tp: m.tp, fp: m.fp, fn: m.fn, tn }
+})
+
+const confusionOption = computed<EChartsOption>(() => {
+  const c = confusionCells.value
+  if (!c) return {}
+  const cells = [
+    { name: '实际正常 / 预测正常 (TN)', value: [0, 0, c.tn] },
+    { name: '实际正常 / 预测异常 (FP)', value: [1, 0, c.fp] },
+    { name: '实际异常 / 预测正常 (FN)', value: [0, 1, c.fn] },
+    { name: '实际异常 / 预测异常 (TP)', value: [1, 1, c.tp] },
+  ]
+  return {
+    grid: { left: 8, right: 12, top: 12, bottom: 8, containLabel: true },
+    tooltip: {
+      formatter: (params: unknown) => {
+        const d = (params as { data: { name: string; value: number[] } }).data
+        return `${d.name}<br/>样本数 ${d.value[2]}`
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: ['预测正常', '预测异常'],
+      axisLabel: { fontSize: 11 },
+      splitArea: { show: false },
+    },
+    yAxis: {
+      type: 'category',
+      data: ['实际异常', '实际正常'],
+      axisLabel: { fontSize: 11 },
+      splitArea: { show: false },
+    },
+    visualMap: {
+      min: 0,
+      max: Math.max(c.tp, c.fp, c.fn, c.tn, 1),
+      show: false,
+      inRange: { color: ['#0b1220', '#155e75', '#22d3ee'] },
+    },
+    series: [
+      {
+        type: 'heatmap',
+        data: cells,
+        label: { show: true, color: '#e6edf7', fontSize: 13, fontWeight: 600 },
+        itemStyle: { borderColor: 'rgba(5,7,15,.7)', borderWidth: 2, borderRadius: 6 },
+        emphasis: { itemStyle: { borderColor: '#a855f7', borderWidth: 2 } },
+      },
+    ],
+  }
+})
+
+/** 主体 × 时间异常分数热力矩阵。 */
+const heatmapOption = computed<EChartsOption>(() => {
+  const h = heatmap.value
+  if (!h || !h.entities.length || !h.times.length) return {}
+  const pctMax = (() => {
+    let max = 0
+    for (const row of h.values) {
+      for (const v of row) {
+        if (typeof v === 'number' && v > max) max = v
+      }
+    }
+    return max > 0 ? max : 1
+  })()
+  const data: { value: [number, number, number | null] }[] = []
+  h.entities.forEach((_, i) => {
+    h.times.forEach((__, j) => {
+      data.push({ value: [j, i, h.values[i]?.[j] ?? null] })
+    })
+  })
+  return {
+    grid: { left: 8, right: 12, top: 10, bottom: 36, containLabel: true },
+    tooltip: {
+      formatter: (params: unknown) => {
+        const p = params as { value: [number, number, number | null] }
+        const [x, y, v] = p.value
+        return `${h.entities[y] ?? ''}<br/>${(h.times[x] ?? '').replace('T', ' ').slice(0, 16)}<br/>异常分数 ${
+          v === null ? '—' : v.toFixed(4)
+        }`
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: h.times.map((t) => t.slice(11, 16)),
+      axisLabel: { fontSize: 10, interval: Math.max(0, Math.floor(h.times.length / 10) - 1) },
+    },
+    yAxis: { type: 'category', data: h.entities, axisLabel: { fontSize: 11 } },
+    visualMap: {
+      min: 0,
+      max: pctMax,
+      calculable: false,
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 0,
+      itemWidth: 10,
+      itemHeight: 90,
+      textStyle: { color: '#8ea0bd', fontSize: 10 },
+      inRange: { color: ['#0b1220', '#1e3a8a', '#22d3ee', '#a855f7', '#fb7185'] },
+    },
+    series: [
+      {
+        type: 'heatmap',
+        data,
+        itemStyle: { borderColor: 'rgba(5,7,15,.6)', borderWidth: 1 },
+        emphasis: { itemStyle: { borderColor: '#e6edf7', borderWidth: 1 } },
+      },
+    ],
+  }
+})
+
 function entityLabel(it: DetectionResult): string {
   return it.subject_name || shortId(it.subject_id)
 }
@@ -136,6 +291,8 @@ async function selectRun(runId: string) {
     runDetail.value = null
     results.value = []
     resultsTotal.value = 0
+    evaluation.value = null
+    heatmap.value = null
     return
   }
   selectedId.value = runId
@@ -144,15 +301,26 @@ async function selectRun(runId: string) {
   runDetail.value = null
   results.value = []
   resultsTotal.value = 0
+  evaluation.value = null
+  heatmap.value = null
+  evalLoading.value = true
   try {
-    const [detail, res] = await Promise.all([getRun(runId), getRunResults(runId)])
+    const [detail, res, evalRes, heat] = await Promise.all([
+      getRun(runId),
+      getRunResults(runId),
+      getRunEvaluation(runId).catch(() => null),
+      getRunHeatmap(runId).catch(() => null),
+    ])
     runDetail.value = detail
     results.value = res.items
     resultsTotal.value = res.total
+    evaluation.value = evalRes
+    heatmap.value = heat
   } catch (e: unknown) {
     detailError.value = (e as Error).message
   } finally {
     detailLoading.value = false
+    evalLoading.value = false
   }
 }
 
@@ -194,6 +362,51 @@ onMounted(loadRuns)
       <div v-else-if="detailError" class="panel"><p class="err">{{ detailError }}</p></div>
 
       <template v-else>
+        <!-- Panel 0：离线评价 + 量化图表 -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>离线评价（真值对齐）</h3>
+            <span v-if="evaluation" class="badge badge-purple">
+              {{ evaluation.match_grain || 'ENTITY_TIME_WINDOW' }}
+            </span>
+            <span v-else class="badge badge-gray">待评价</span>
+          </div>
+          <template v-if="evaluation && evalTiles.length">
+            <div class="stat-tiles">
+              <div v-for="t in evalTiles" :key="t.label" class="stat-tile">
+                <div class="stat-label">{{ t.label }}</div>
+                <div class="stat-value">{{ t.value }}</div>
+                <div class="stat-hint">
+                  matched {{ evalMatched ?? '—' }} · {{ evaluation.label_source || '离线真值' }}
+                </div>
+              </div>
+            </div>
+            <p class="chart-note boundary-note">{{ SINGLE_SCENARIO_NOTE }}</p>
+          </template>
+          <p v-else-if="evalLoading" class="muted">加载评价结果…</p>
+          <p v-else class="muted boundary">
+            {{ BOUNDARY_TEXT }}；该运行尚未写入离线评价（可通过 backend/scripts/evaluate_runs.py 生成）。
+          </p>
+        </div>
+
+        <div class="chart-grid chart-grid-2">
+          <div class="panel chart-card">
+            <h4>混淆矩阵（TP / FP / FN / TN）</h4>
+            <BaseChart v-if="confusionCells" :option="confusionOption" :height="280" />
+            <div v-else class="chart-empty">该运行暂无离线评价，无法还原混淆矩阵</div>
+          </div>
+          <div class="panel chart-card">
+            <h4>主体 × 时间异常分数热力</h4>
+            <BaseChart
+              v-if="heatmap && heatmap.entities.length"
+              :option="heatmapOption"
+              :height="320"
+              :loading="evalLoading"
+            />
+            <div v-else class="chart-empty">该运行暂无可用的异常分数矩阵</div>
+          </div>
+        </div>
+
         <!-- Panel 1：汇总 -->
         <div class="panel">
           <h3>结果汇总</h3>
@@ -300,12 +513,13 @@ onMounted(loadRuns)
 .metrics-tbl { max-width: 360px; }
 .dist { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .dist-row { display: flex; align-items: center; gap: 10px; }
-.dist-label { min-width: 160px; font-size: 13px; color: #374151; }
-.dist-label-anom { color: #b91c1c; font-weight: 600; }
-.dist-bar-track { flex: 1; height: 14px; background: #f3f4f6; border-radius: 7px; overflow: hidden; }
+.dist-label { min-width: 160px; font-size: 13px; color: #a8b3c7; }
+.dist-label-anom { color: #fda4af; font-weight: 600; }
+.dist-bar-track { flex: 1; height: 14px; background: rgba(148, 163, 184, 0.16); border-radius: 7px; overflow: hidden; }
 .dist-bar-fill { display: block; height: 100%; border-radius: 7px; min-width: 2px; }
-.fill-anom { background: #ef4444; }
-.fill-norm { background: #22c55e; }
-.fill-other { background: #9ca3af; }
-.dist-count { min-width: 110px; text-align: right; font-size: 12px; color: #4b5563; }
+.fill-anom { background: linear-gradient(90deg, rgba(251, 113, 133, 0.5), #fb7185); }
+.fill-norm { background: linear-gradient(90deg, rgba(52, 211, 153, 0.5), #34d399); }
+.fill-other { background: rgba(148, 163, 184, 0.6); }
+.dist-count { min-width: 110px; text-align: right; font-size: 12px; color: #a8b3c7; }
+.boundary-note { margin-top: 10px; color: #fbbf24; }
 </style>

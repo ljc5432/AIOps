@@ -106,6 +106,21 @@ def ingest_rcaeval_case(
     if tp:
         span_count = sz.ingest_spans(db, resolver, dataset_version_id, batch.batch_id, parse_file(tp))
 
+    # 拓扑（可选：由 traces 派生，节点先注册保证实体类型/名称正确）
+    rel_count = 0
+    topo_path = case_dir / "topology.json"
+    if topo_path.exists():
+        topo = _read_json(topo_path)
+        for node in topo.get("nodes", []):
+            resolver.register(
+                external_id=node.get("id"),
+                entity_type=node.get("entity_type") or "SERVICE",
+                entity_name=node.get("name") or node.get("id"),
+                instance_id=node.get("instance_id"),
+                host_id=node.get("host_id"),
+            )
+        rel_count = sz.ingest_topology(db, resolver, dataset_version_id, topo.get("edges", []))
+
     # 真值标签（与特征表隔离）
     gt_count = 0
     if case_meta:
@@ -125,6 +140,7 @@ def ingest_rcaeval_case(
         "metrics": metrics_count,
         "logs": log_count,
         "spans": span_count,
+        "relations": rel_count,
         "ground_truth": gt_count,
         "disposition": batch.quality_status,
     }

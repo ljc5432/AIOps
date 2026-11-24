@@ -1,0 +1,14 @@
+{
+  "case": "re2ss_payment_loss_1",
+  "dataset": "RE2-SS",
+  "system_name": "Sock Shop",
+  "root_cause_service": "payment",
+  "fault": "loss",
+  "fault_description": "network packet loss",
+  "inject_time": 1705611754,
+  "source": "RCAEval (https://huggingface.co/datasets/phamquiluan/RCAEval)",
+  "trace_included": false,
+  "metrics_resolution_s": 5,
+  "logs_retained": 5000,
+  "logs_keyword_hits": 5934
+}

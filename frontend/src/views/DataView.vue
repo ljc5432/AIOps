@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import BaseChart from '../components/BaseChart.vue'
 import { getTask, type TaskRun } from '../api/tasks'
+import { PALETTE, verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import {
   buildGraph,
   createDataset,
@@ -31,6 +33,8 @@ const fileInput = ref<HTMLInputElement | null>(null)
 
 // metrics 查询过滤
 const filterEntity = ref('')
+const metricsLoading = ref(false)
+const focusMetric = ref('')
 
 let timer: number | null = null
 
@@ -107,10 +111,124 @@ async function selectDataset(d: DatasetVersion) {
 
 async function loadMetrics() {
   if (!selected.value) return
-  metrics.value = await getMetrics(selected.value.dataset_version_id, {
-    entity_id: filterEntity.value || undefined,
-  })
+  metricsLoading.value = true
+  try {
+    metrics.value = await getMetrics(selected.value.dataset_version_id, {
+      entity_id: filterEntity.value || undefined,
+    })
+  } catch (e: unknown) {
+    error.value = (e as Error).message
+  } finally {
+    metricsLoading.value = false
+  }
 }
+
+// ---------- 量化视图（全部基于已加载的真实数据聚合，不构造指标） ----------
+const metricNames = computed(() =>
+  [...new Set((metrics.value?.items ?? []).map((m) => m.metric_name))].sort(),
+)
+
+watch(metricNames, (names) => {
+  if (!names.includes(focusMetric.value)) focusMetric.value = names[0] ?? ''
+})
+
+/** 各实体记录数（取前 8），用于数据量分布。 */
+const entityVolume = computed(() => {
+  const counts = new Map<string, number>()
+  for (const m of metrics.value?.items ?? []) {
+    counts.set(m.entity_id, (counts.get(m.entity_id) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([id, count]) => ({ id, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8)
+})
+
+/** 质量问题按问题码汇总。 */
+const issueByCode = computed(() => {
+  const counts = new Map<string, number>()
+  for (const i of quality.value?.issues ?? []) {
+    counts.set(i.issue_code, (counts.get(i.issue_code) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+})
+
+/** 选中指标下，按实体拆分的多序列折线。 */
+const trendOption = computed<EChartsOption>(() => {
+  const items = (metrics.value?.items ?? []).filter(
+    (m) => m.metric_name === focusMetric.value && m.metric_value !== null,
+  )
+  const byEntity = new Map<string, [string, number][]>()
+  for (const m of items) {
+    const list = byEntity.get(m.entity_id) ?? []
+    list.push([m.event_time, m.metric_value as number])
+    byEntity.set(m.entity_id, list)
+  }
+  const entities = [...byEntity.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 6)
+  return {
+    grid: { left: 8, right: 18, top: 34, bottom: 6, containLabel: true },
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+    xAxis: { type: 'time' },
+    yAxis: { type: 'value', scale: true },
+    series: entities.map(([entityId, points], i) => ({
+      name: shortId(entityId),
+      type: 'line',
+      smooth: true,
+      showSymbol: false,
+      data: [...points].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+      lineStyle: { width: 2 },
+      areaStyle: {
+        opacity: 0.16,
+        color: verticalGradient(`${PALETTE[i % PALETTE.length]}66`, 'rgba(0,0,0,0)'),
+      },
+    })),
+  }
+})
+
+const volumeOption = computed<EChartsOption>(() => {
+  const rows = [...entityVolume.value].reverse()
+  return {
+    grid: { left: 8, right: 20, top: 10, bottom: 6, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    xAxis: { type: 'value' },
+    yAxis: { type: 'category', data: rows.map((r) => shortId(r.id)) },
+    series: [
+      {
+        type: 'bar',
+        barWidth: '56%',
+        data: rows.map((r) => r.count),
+        itemStyle: {
+          borderRadius: [0, 4, 4, 0],
+          color: verticalGradient('rgba(34,211,238,.95)', 'rgba(34,211,238,.18)'),
+        },
+      },
+    ],
+  }
+})
+
+const qualityOption = computed<EChartsOption>(() => ({
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+  series: [
+    {
+      type: 'pie',
+      radius: ['52%', '74%'],
+      center: ['50%', '44%'],
+      label: { show: false },
+      data: issueByCode.value,
+    },
+  ],
+}))
+
+const qualityTotal = computed(() => {
+  const v = quality.value?.summary?.total_issues
+  return typeof v === 'number' ? v : (quality.value?.issues.length ?? 0)
+})
 
 async function onBuildGraph() {
   if (!selected.value) return
@@ -202,6 +320,73 @@ refresh()
         <p v-if="graph">节点 {{ graph.node_count }} / 边 {{ graph.edge_count }}</p>
       </div>
     </div>
+
+    <!-- 量化视图：真实数据聚合，不伪造指标 -->
+    <template v-if="selected">
+      <div class="panel">
+        <h3>量化视图</h3>
+        <p class="chart-note">
+          图表基于当前数据集的质量报告与标准化指标样本（接口上限 500 条）实时聚合；实体使用短 ID 展示。
+        </p>
+        <div class="stat-tiles">
+          <div class="stat-tile">
+            <div class="stat-label">数据集</div>
+            <div class="stat-value">{{ datasets.length }}</div>
+            <div class="stat-hint">已导入版本数</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">指标记录</div>
+            <div class="stat-value">{{ metrics?.total ?? 0 }}</div>
+            <div class="stat-hint">标准化 metrics 总量</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">质量问题</div>
+            <div class="stat-value">{{ qualityTotal }}</div>
+            <div class="stat-hint">质量报告问题总数</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">覆盖实体</div>
+            <div class="stat-value">{{ entityVolume.length }}</div>
+            <div class="stat-hint">当前样本中的实体数（前 8 展示）</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-grid chart-grid-2">
+        <div class="panel chart-card chart-span-2">
+          <div class="chart-head">
+            <h4>多实体指标趋势</h4>
+            <select v-model="focusMetric" class="chart-select" :disabled="!metricNames.length">
+              <option v-for="n in metricNames" :key="n" :value="n">{{ n }}</option>
+            </select>
+          </div>
+          <BaseChart
+            v-if="focusMetric && entityVolume.length"
+            :option="trendOption"
+            :height="300"
+            :loading="metricsLoading"
+          />
+          <div v-else class="chart-empty">暂无可绘制的指标序列</div>
+        </div>
+
+        <div class="panel chart-card">
+          <h4>数据量分布（按实体）</h4>
+          <BaseChart
+            v-if="entityVolume.length"
+            :option="volumeOption"
+            :height="280"
+            :loading="metricsLoading"
+          />
+          <div v-else class="chart-empty">暂无指标记录</div>
+        </div>
+
+        <div class="panel chart-card">
+          <h4>质量问题分布</h4>
+          <BaseChart v-if="issueByCode.length" :option="qualityOption" :height="280" />
+          <div v-else class="chart-empty">未发现质量问题</div>
+        </div>
+      </div>
+    </template>
   </section>
 </template>
 

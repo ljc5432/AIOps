@@ -8,6 +8,8 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["CELERY_BROKER_URL"] = "memory://"
 os.environ["CELERY_RESULT_BACKEND"] = "cache+memory://"
 os.environ["APP_ENV"] = "test"
+# 业务用例默认关闭认证（匿名管理员放行）；认证行为由 test_auth_api.py 显式开启后验证
+os.environ["AUTH_ENABLED"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

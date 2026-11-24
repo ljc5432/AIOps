@@ -1,4 +1,4 @@
-import { http } from './client'
+import { authHeaders, http } from './client'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
 
@@ -28,6 +28,7 @@ export interface ConversationMessage {
   role: 'user' | 'assistant'
   content: string
   references: ChatReference[] | null
+  feedback?: 'up' | 'down' | null
   created_at: string
 }
 
@@ -55,6 +56,16 @@ export function deleteConversation(conversationId: string): Promise<{ conversati
   )
 }
 
+export function sendFeedback(
+  messageId: number,
+  rating: 'up' | 'down',
+): Promise<{ message_id: number; rating: string }> {
+  return http(`/api/chat/messages/${messageId}/feedback`, {
+    method: 'POST',
+    body: JSON.stringify({ rating }),
+  })
+}
+
 export interface StreamCallbacks {
   onDelta: (text: string) => void
   onDone: (references: ChatReference[]) => void
@@ -70,7 +81,7 @@ export async function streamMessage(
 ): Promise<void> {
   const res = await fetch(`${BASE}/api/chat/conversations/${conversationId}/messages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ content }),
     signal,
   })

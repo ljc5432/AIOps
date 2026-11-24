@@ -5,15 +5,18 @@ import {
   deleteConversation,
   listConversations,
   listMessages,
+  sendFeedback,
   streamMessage,
   type ChatReference,
   type Conversation,
   type ConversationMessage,
 } from '../api/chat'
+import MarkdownText from '../components/MarkdownText.vue'
 import { shortId } from '../utils/format'
 
 interface ChatMsg extends ConversationMessage {
   streaming?: boolean
+  stopped?: boolean
 }
 
 const conversations = ref<Conversation[]>([])
@@ -27,6 +30,8 @@ const msgBox = ref<HTMLElement | null>(null)
 // 待确认删除的会话（页面内确认条，避免原生 confirm 阻塞主线程导致页面卡死）
 const pendingDelete = ref<Conversation | null>(null)
 const deleting = ref(false)
+// 正在提交反馈的消息 id，避免重复点击
+const ratingSaving = ref<number | null>(null)
 let tempId = -1
 // 流式请求控制器：切换/删除/卸载时主动中止，避免 lingering 连接报错
 let streamController: AbortController | null = null
@@ -206,6 +211,32 @@ async function send() {
   }
 }
 
+function stopGeneration() {
+  if (!sending.value) return
+  const last = messages.value[messages.value.length - 1]
+  if (last?.role === 'assistant') {
+    last.streaming = false
+    last.stopped = true
+  }
+  abortStream() // 触发 AbortError，send() 的 finally 会复位 sending 且不回读
+}
+
+async function rate(m: ChatMsg, rating: 'up' | 'down') {
+  if (ratingSaving.value !== null || m.id < 0) return
+  const prev = m.feedback ?? null
+  m.feedback = rating
+  ratingSaving.value = m.id
+  error.value = ''
+  try {
+    await sendFeedback(m.id, rating)
+  } catch (e: unknown) {
+    m.feedback = prev
+    error.value = (e as Error).message
+  } finally {
+    ratingSaving.value = null
+  }
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
@@ -286,7 +317,26 @@ onUnmounted(() => {
                   </span>
                   <span class="muted">{{ fmtTime(m.created_at) }}</span>
                 </div>
-                <div class="msg-content">{{ m.content }}<span v-if="m.streaming" class="cursor">▋</span></div>
+                <MarkdownText v-if="m.role === 'assistant'" :text="m.content" />
+                <div v-else class="msg-content">{{ m.content }}</div>
+                <span v-if="m.streaming" class="cursor">▋</span>
+                <div v-if="m.stopped && !m.streaming" class="stopped-hint">已停止生成</div>
+                <div v-if="m.role === 'assistant' && !m.streaming && m.id > 0" class="fb-row">
+                  <button
+                    :class="['fb-btn', { on: m.feedback === 'up' }]"
+                    :disabled="ratingSaving === m.id"
+                    @click="rate(m, 'up')"
+                  >
+                    有用
+                  </button>
+                  <button
+                    :class="['fb-btn', { on: m.feedback === 'down' }]"
+                    :disabled="ratingSaving === m.id"
+                    @click="rate(m, 'down')"
+                  >
+                    没用
+                  </button>
+                </div>
                 <div v-if="m.references && m.references.length" class="refs">
                   <details>
                     <summary>引用来源（{{ m.references.length }}）</summary>
@@ -310,9 +360,8 @@ onUnmounted(() => {
               :disabled="sending"
               @keydown="onKeydown"
             ></textarea>
-            <button @click="send" :disabled="sending || !input.trim()">
-              {{ sending ? '生成中…' : '发送' }}
-            </button>
+            <button v-if="sending" class="btn-stop" @click="stopGeneration">停止</button>
+            <button v-else @click="send" :disabled="!input.trim()">发送</button>
           </div>
         </template>
         <div v-else class="empty-center">
@@ -476,8 +525,8 @@ onUnmounted(() => {
   max-width: 78%;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  /* 背景与描边由 style.css 的深色主题统一控制，这里只保留布局与文字色 */
+  color: var(--text-1, #e6edf7);
 }
 .msg-row.user .bubble {
   background: #2563eb;
@@ -505,6 +554,50 @@ onUnmounted(() => {
   margin-left: 1px;
   color: #2563eb;
   animation: blink 1s steps(2, start) infinite;
+}
+.stopped-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+.fb-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fb-btn {
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--text-2, #a8b3c7);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.fb-btn:hover:not(:disabled) {
+  border-color: rgba(34, 211, 238, 0.6);
+  color: var(--accent-cyan, #22d3ee);
+}
+.fb-btn.on {
+  border-color: rgba(34, 211, 238, 0.6);
+  background: rgba(34, 211, 238, 0.12);
+  color: var(--accent-cyan, #22d3ee);
+}
+.fb-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btn-stop {
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-stop:hover {
+  background: rgba(244, 63, 94, 0.18);
 }
 .msg-row.user .cursor {
   color: #fff;

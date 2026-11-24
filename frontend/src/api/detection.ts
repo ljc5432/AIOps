@@ -50,6 +50,46 @@ export interface DetectionResultList {
   items: DetectionResult[]
 }
 
+/** 离线评价指标（由后端评价脚本写入，前端只读展示）。 */
+export interface DetectionMetrics {
+  precision?: number
+  recall?: number
+  f1?: number
+  auc_roc?: number | null
+  auc_pr?: number | null
+  tp?: number
+  fp?: number
+  fn?: number
+  matched?: number
+  n_predicted?: number
+  n_ground_truth?: number
+  n_scored?: number
+  n_results?: number
+  n_unmapped?: number
+  detector_key?: string | null
+  match_grain?: string
+  [key: string]: unknown
+}
+
+export interface DetectionEvaluation {
+  evaluation_id: string
+  detection_run_id: string
+  match_grain: string | null
+  label_source: string | null
+  metrics: DetectionMetrics | null
+  created_at: string
+}
+
+/** 主体 × 时间异常分数矩阵（entities × times）。 */
+export interface DetectionHeatmap {
+  detection_run_id: string
+  entities: string[]
+  entity_ids: string[]
+  times: string[]
+  values: (number | null)[][]
+  labels: (string | null)[][]
+}
+
 export function listDetectors(): Promise<Detector[]> {
   return http<Detector[]>('/api/detection/detectors')
 }
@@ -81,4 +121,14 @@ export function getRunResults(
   Object.entries(params).forEach(([k, v]) => v && qs.set(k, v))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return http<DetectionResultList>(`/api/detection/runs/${runId}/results${suffix}`)
+}
+
+/** 该检测运行最新的离线评价；未评价时为 null。 */
+export function getRunEvaluation(runId: string): Promise<DetectionEvaluation | null> {
+  return http<DetectionEvaluation | null>(`/api/detection/runs/${runId}/evaluation`)
+}
+
+/** 主体 × 时间异常分数矩阵。 */
+export function getRunHeatmap(runId: string): Promise<DetectionHeatmap> {
+  return http<DetectionHeatmap>(`/api/detection/runs/${runId}/heatmap`)
 }

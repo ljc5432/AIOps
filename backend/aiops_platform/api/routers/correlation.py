@@ -5,12 +5,18 @@ from sqlalchemy.orm import Session
 
 from ...core.enums import ErrorCategory, TaskType
 from ...core.errors import PlatformError
-from ...db.models_correlation import AnomalyEvent, CorrelationRun, RootCauseCandidate
+from ...db.models_correlation import (
+    AnomalyEvent,
+    CorrelationEvaluation,
+    CorrelationRun,
+    RootCauseCandidate,
+)
 from ...db.models_data import EntityMapping
 from ...db.models_detection import DetectionRun
 from ...db.session import get_db
 from ..schemas import (
     AnomalyEventOut,
+    CorrelationEvaluationOut,
     CorrelationRunCreate,
     CorrelationRunDetailOut,
     CorrelationRunListOut,
@@ -64,6 +70,18 @@ def list_runs(
         select(CorrelationRun).order_by(CorrelationRun.created_at.desc()).offset(offset).limit(limit)
     ).all()
     return CorrelationRunListOut(total=total, items=list(rows))
+
+
+@router.get("/runs/{run_id}/evaluation", response_model=CorrelationEvaluationOut | None)
+def get_evaluation(run_id: str, db: Session = Depends(get_db)):
+    """返回该关联运行最新的根因 Top-k 离线评价；未评价时返回 null。"""
+    _run_or_404(db, run_id)
+    return db.scalars(
+        select(CorrelationEvaluation)
+        .where(CorrelationEvaluation.correlation_run_id == run_id)
+        .order_by(CorrelationEvaluation.created_at.desc())
+        .limit(1)
+    ).first()
 
 
 @router.get("/runs/{run_id}", response_model=CorrelationRunDetailOut)

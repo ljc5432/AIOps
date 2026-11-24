@@ -14,16 +14,18 @@ from sqlalchemy.orm import Session
 
 from ...core.enums import ErrorCategory
 from ...core.errors import PlatformError
-from ...db.models_conversation import Conversation, ConversationMessage
+from ...db.models_conversation import ChatFeedback, Conversation, ConversationMessage
 from ...db.session import get_db
 from ...modules.conversation.rag import get_or_raise_conversation, stream_answer
 from ...modules.diagnosis.llm import LLMClient, get_llm
 from ...modules.knowledge import Embedder, VectorStore
 from ..deps import get_knowledge_embedder, get_knowledge_store
 from ..schemas import (
+    ChatFeedbackIn,
     ChatMessageCreate,
     ConversationListOut,
     ConversationMessageListOut,
+    ConversationMessageOut,
     ConversationOut,
 )
 
@@ -54,8 +56,44 @@ def list_messages(conversation_id: str, db: Session = Depends(get_db)):
         .where(ConversationMessage.conversation_id == conversation_id)
         .order_by(ConversationMessage.id.asc())
     ).all()
-    items = list(rows)
+    ratings = {
+        f.message_id: f.rating
+        for f in db.scalars(
+            select(ChatFeedback).where(ChatFeedback.message_id.in_([m.id for m in rows]))
+        )
+    }
+    items = [
+        ConversationMessageOut.model_validate(m).model_copy(update={"feedback": ratings.get(m.id)})
+        for m in rows
+    ]
     return ConversationMessageListOut(total=len(items), items=items)
+
+
+@router.post("/messages/{message_id}/feedback")
+def submit_feedback(message_id: int, req: ChatFeedbackIn, db: Session = Depends(get_db)):
+    """助手消息点赞/点踩（幂等 upsert）；只允许对助手消息反馈。"""
+    msg = db.get(ConversationMessage, message_id)
+    if msg is None:
+        raise PlatformError(
+            "CHAT_MESSAGE_NOT_FOUND",
+            f"消息不存在: {message_id}",
+            category=ErrorCategory.VALIDATION_ERROR,
+            http_status=404,
+        )
+    if msg.role != "assistant":
+        raise PlatformError(
+            "CHAT_FEEDBACK_NOT_ASSISTANT",
+            "只能对助手回答进行反馈",
+            category=ErrorCategory.VALIDATION_ERROR,
+            http_status=400,
+        )
+    row = db.scalar(select(ChatFeedback).where(ChatFeedback.message_id == message_id))
+    if row is None:
+        db.add(ChatFeedback(message_id=message_id, rating=req.rating))
+    else:
+        row.rating = req.rating
+    db.commit()
+    return {"message_id": message_id, "rating": req.rating}
 
 
 @router.delete("/conversations/{conversation_id}")

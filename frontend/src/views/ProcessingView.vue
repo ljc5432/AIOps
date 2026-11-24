@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import BaseChart from '../components/BaseChart.vue'
+import { verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import {
   getEntities,
   getMetrics,
@@ -144,6 +146,66 @@ function totalIssues(summary: Record<string, unknown> | null | undefined): numbe
 function metricValue(v: number | null | undefined): string {
   return v === null || v === undefined ? '—' : String(v)
 }
+
+// ---------- 量化视图：基于质量报告聚合 ----------
+const issueByCode = computed(() => {
+  const counts = new Map<string, number>()
+  for (const i of quality.value?.issues ?? []) {
+    counts.set(i.issue_code, (counts.get(i.issue_code) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+})
+
+const batchByStatus = computed(() => {
+  const counts = new Map<string, number>()
+  for (const b of quality.value?.batches ?? []) {
+    const key = b.quality_status || 'UNKNOWN'
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts.entries()].map(([name, value]) => ({ name, value }))
+})
+
+const totalRecords = computed(() =>
+  (quality.value?.batches ?? []).reduce((sum, b) => sum + (b.record_count || 0), 0),
+)
+
+const issueOption = computed<EChartsOption>(() => ({
+  grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+  xAxis: {
+    type: 'category',
+    data: issueByCode.value.map((i) => i.name),
+    axisLabel: { interval: 0, rotate: issueByCode.value.length > 5 ? 30 : 0, fontSize: 11 },
+  },
+  yAxis: { type: 'value', minInterval: 1 },
+  series: [
+    {
+      type: 'bar',
+      barMaxWidth: 40,
+      data: issueByCode.value.map((i) => i.value),
+      itemStyle: {
+        borderRadius: [4, 4, 0, 0],
+        color: verticalGradient('rgba(251,113,133,.95)', 'rgba(251,113,133,.15)'),
+      },
+    },
+  ],
+}))
+
+const batchOption = computed<EChartsOption>(() => ({
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+  series: [
+    {
+      type: 'pie',
+      radius: ['50%', '72%'],
+      center: ['50%', '44%'],
+      label: { show: false },
+      data: batchByStatus.value,
+    },
+  ],
+}))
 </script>
 
 <template>
@@ -248,6 +310,49 @@ function metricValue(v: number | null | undefined): string {
         </template>
         <p v-else-if="!loadingQuality" class="muted">暂无质量报告。</p>
       </div>
+
+      <!-- 1.5 量化视图 -->
+      <template v-if="quality">
+        <div class="panel">
+          <h3>量化视图</h3>
+          <p class="chart-note">基于当前数据集的质量报告聚合：问题码分布、批次处置分布与处理规模。</p>
+          <div class="stat-tiles">
+            <div class="stat-tile">
+              <div class="stat-label">问题总数</div>
+              <div class="stat-value">{{ totalIssues(quality.summary) }}</div>
+              <div class="stat-hint">质量问题明细条数</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-label">批次数</div>
+              <div class="stat-value">{{ quality.batches.length }}</div>
+              <div class="stat-hint">已登记的数据批次</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-label">记录总数</div>
+              <div class="stat-value">{{ totalRecords }}</div>
+              <div class="stat-hint">所有批次 record_count 之和</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-label">处置结论</div>
+              <div class="stat-value" style="font-size: 18px">{{ disposition(quality.summary) }}</div>
+              <div class="stat-hint">数据集级质量处置</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-grid chart-grid-2">
+          <div class="panel chart-card">
+            <h4>质量问题按问题码分布</h4>
+            <BaseChart v-if="issueByCode.length" :option="issueOption" :height="260" />
+            <div v-else class="chart-empty">未发现质量问题</div>
+          </div>
+          <div class="panel chart-card">
+            <h4>批次处置分布</h4>
+            <BaseChart v-if="batchByStatus.length" :option="batchOption" :height="260" />
+            <div v-else class="chart-empty">暂无批次记录</div>
+          </div>
+        </div>
+      </template>
 
       <!-- 2. 标准化指标样本 -->
       <div class="panel">

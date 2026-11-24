@@ -398,6 +398,7 @@ class ConversationMessageOut(BaseModel):
     role: str
     content: str
     references: list[ChatReference] | None = None
+    feedback: str | None = None  # up / down，来自 chat_feedback 表
     created_at: datetime
 
 
@@ -408,3 +409,62 @@ class ConversationMessageListOut(BaseModel):
 
 class ChatMessageCreate(BaseModel):
     content: str
+
+
+class ChatFeedbackIn(BaseModel):
+    rating: str = Field(pattern="^(up|down)$")
+
+
+# ---------------- 评价与可视化（离线评价结果只读） ----------------
+
+class DetectionEvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    evaluation_id: str
+    detection_run_id: str
+    match_grain: str | None = None
+    label_source: str | None = None
+    metrics: dict | None = None
+    created_at: datetime
+
+
+class CorrelationEvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    evaluation_id: str
+    correlation_run_id: str
+    label_source: str | None = None
+    metrics: dict | None = None
+    created_at: datetime
+
+
+class DetectionHeatmapOut(BaseModel):
+    """检测运行的主体 × 时间异常分数矩阵（供热力/银河带图直接消费）。"""
+
+    detection_run_id: str
+    entities: list[str] = Field(default_factory=list)  # 外部实体名，按字典序
+    entity_ids: list[str] = Field(default_factory=list)  # 对应内部 ent_
+    times: list[datetime] = Field(default_factory=list)  # 升序，分钟粒度
+    values: list[list[float | None]] = Field(default_factory=list)  # entities × times
+    labels: list[list[str | None]] = Field(default_factory=list)  # 同维度 predicted_label
+
+
+class OverviewKpiOut(BaseModel):
+    key: str
+    label: str
+    value: float | int | None = None
+    unit: str | None = None
+    hint: str | None = None
+
+
+class OverviewLatestOut(BaseModel):
+    detection: DetectionRunOut | None = None
+    correlation: CorrelationRunOut | None = None
+    diagnosis: DiagnosisRunOut | None = None
+
+
+class OverviewSummaryOut(BaseModel):
+    dataset: DatasetVersionOut | None = None
+    counts: dict[str, int] = Field(default_factory=dict)
+    kpis: list[OverviewKpiOut] = Field(default_factory=list)
+    latest: OverviewLatestOut = Field(default_factory=OverviewLatestOut)
+    detection_evaluation: DetectionEvaluationOut | None = None
+    correlation_evaluation: CorrelationEvaluationOut | None = None

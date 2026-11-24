@@ -52,6 +52,18 @@ class AnomalyEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class CorrelationEvaluation(Base):
+    """关联/根因评价结果：由离线评价脚本写入（业务代码不读真值目录）。"""
+
+    __tablename__ = "correlation_evaluations"
+
+    evaluation_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_id("ceval"))
+    correlation_run_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    label_source: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # top1_hit / top3_hit / root_cause_rank ...
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class RootCauseCandidate(Base):
     """根因候选（rcc_）：一次关联分析产出的排序候选，含可解释证据与不确定性。"""
 

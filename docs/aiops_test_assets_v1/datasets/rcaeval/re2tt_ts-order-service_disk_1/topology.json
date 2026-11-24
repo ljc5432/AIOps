@@ -1,0 +1,529 @@
+{
+  "scenario_id": "re2tt_ts-travel-service_cpu_1",
+  "generated_data": false,
+  "source": "RCAEval RE2-TT traces.parquet (cross-service parent->child span counts)",
+  "nodes": [
+    {
+      "id": "ts-admin-basic-info-service",
+      "entity_type": "SERVICE",
+      "name": "ts-admin-basic-info-service"
+    },
+    {
+      "id": "ts-admin-travel-service",
+      "entity_type": "SERVICE",
+      "name": "ts-admin-travel-service"
+    },
+    {
+      "id": "ts-assurance-service",
+      "entity_type": "SERVICE",
+      "name": "ts-assurance-service"
+    },
+    {
+      "id": "ts-auth-service",
+      "entity_type": "SERVICE",
+      "name": "ts-auth-service"
+    },
+    {
+      "id": "ts-basic-service",
+      "entity_type": "SERVICE",
+      "name": "ts-basic-service"
+    },
+    {
+      "id": "ts-config-service",
+      "entity_type": "SERVICE",
+      "name": "ts-config-service"
+    },
+    {
+      "id": "ts-consign-price-service",
+      "entity_type": "SERVICE",
+      "name": "ts-consign-price-service"
+    },
+    {
+      "id": "ts-consign-service",
+      "entity_type": "SERVICE",
+      "name": "ts-consign-service"
+    },
+    {
+      "id": "ts-contacts-service",
+      "entity_type": "SERVICE",
+      "name": "ts-contacts-service"
+    },
+    {
+      "id": "ts-food-map-service",
+      "entity_type": "SERVICE",
+      "name": "ts-food-map-service"
+    },
+    {
+      "id": "ts-food-service",
+      "entity_type": "SERVICE",
+      "name": "ts-food-service"
+    },
+    {
+      "id": "ts-inside-payment-service",
+      "entity_type": "SERVICE",
+      "name": "ts-inside-payment-service"
+    },
+    {
+      "id": "ts-order-other-service",
+      "entity_type": "SERVICE",
+      "name": "ts-order-other-service"
+    },
+    {
+      "id": "ts-order-service",
+      "entity_type": "SERVICE",
+      "name": "ts-order-service"
+    },
+    {
+      "id": "ts-payment-service",
+      "entity_type": "SERVICE",
+      "name": "ts-payment-service"
+    },
+    {
+      "id": "ts-preserve-other-service",
+      "entity_type": "SERVICE",
+      "name": "ts-preserve-other-service"
+    },
+    {
+      "id": "ts-preserve-service",
+      "entity_type": "SERVICE",
+      "name": "ts-preserve-service"
+    },
+    {
+      "id": "ts-price-service",
+      "entity_type": "SERVICE",
+      "name": "ts-price-service"
+    },
+    {
+      "id": "ts-route-service",
+      "entity_type": "SERVICE",
+      "name": "ts-route-service"
+    },
+    {
+      "id": "ts-seat-service",
+      "entity_type": "SERVICE",
+      "name": "ts-seat-service"
+    },
+    {
+      "id": "ts-security-service",
+      "entity_type": "SERVICE",
+      "name": "ts-security-service"
+    },
+    {
+      "id": "ts-station-service",
+      "entity_type": "SERVICE",
+      "name": "ts-station-service"
+    },
+    {
+      "id": "ts-ticketinfo-service",
+      "entity_type": "SERVICE",
+      "name": "ts-ticketinfo-service"
+    },
+    {
+      "id": "ts-train-service",
+      "entity_type": "SERVICE",
+      "name": "ts-train-service"
+    },
+    {
+      "id": "ts-travel-service",
+      "entity_type": "SERVICE",
+      "name": "ts-travel-service"
+    },
+    {
+      "id": "ts-travel2-service",
+      "entity_type": "SERVICE",
+      "name": "ts-travel2-service"
+    },
+    {
+      "id": "ts-user-service",
+      "entity_type": "SERVICE",
+      "name": "ts-user-service"
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-001",
+      "source": "ts-basic-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 36707
+    },
+    {
+      "edge_id": "edge-002",
+      "source": "ts-ticketinfo-service",
+      "target": "ts-basic-service",
+      "relation": "CALLS",
+      "call_count": 25958
+    },
+    {
+      "edge_id": "edge-003",
+      "source": "ts-travel2-service",
+      "target": "ts-ticketinfo-service",
+      "relation": "CALLS",
+      "call_count": 17480
+    },
+    {
+      "edge_id": "edge-004",
+      "source": "ts-travel2-service",
+      "target": "ts-route-service",
+      "relation": "CALLS",
+      "call_count": 15325
+    },
+    {
+      "edge_id": "edge-005",
+      "source": "ts-travel-service",
+      "target": "ts-ticketinfo-service",
+      "relation": "CALLS",
+      "call_count": 8328
+    },
+    {
+      "edge_id": "edge-006",
+      "source": "ts-seat-service",
+      "target": "ts-travel2-service",
+      "relation": "CALLS",
+      "call_count": 8298
+    },
+    {
+      "edge_id": "edge-007",
+      "source": "ts-travel-service",
+      "target": "ts-route-service",
+      "relation": "CALLS",
+      "call_count": 7681
+    },
+    {
+      "edge_id": "edge-008",
+      "source": "ts-travel2-service",
+      "target": "ts-train-service",
+      "relation": "CALLS",
+      "call_count": 7333
+    },
+    {
+      "edge_id": "edge-009",
+      "source": "ts-seat-service",
+      "target": "ts-config-service",
+      "relation": "CALLS",
+      "call_count": 6866
+    },
+    {
+      "edge_id": "edge-010",
+      "source": "ts-seat-service",
+      "target": "ts-travel-service",
+      "relation": "CALLS",
+      "call_count": 5734
+    },
+    {
+      "edge_id": "edge-011",
+      "source": "ts-travel-service",
+      "target": "ts-train-service",
+      "relation": "CALLS",
+      "call_count": 5386
+    },
+    {
+      "edge_id": "edge-012",
+      "source": "ts-seat-service",
+      "target": "ts-order-other-service",
+      "relation": "CALLS",
+      "call_count": 4149
+    },
+    {
+      "edge_id": "edge-013",
+      "source": "ts-travel2-service",
+      "target": "ts-seat-service",
+      "relation": "CALLS",
+      "call_count": 4098
+    },
+    {
+      "edge_id": "edge-014",
+      "source": "ts-basic-service",
+      "target": "ts-train-service",
+      "relation": "CALLS",
+      "call_count": 3583
+    },
+    {
+      "edge_id": "edge-015",
+      "source": "ts-basic-service",
+      "target": "ts-route-service",
+      "relation": "CALLS",
+      "call_count": 3583
+    },
+    {
+      "edge_id": "edge-016",
+      "source": "ts-basic-service",
+      "target": "ts-price-service",
+      "relation": "CALLS",
+      "call_count": 3583
+    },
+    {
+      "edge_id": "edge-017",
+      "source": "ts-seat-service",
+      "target": "ts-order-service",
+      "relation": "CALLS",
+      "call_count": 2867
+    },
+    {
+      "edge_id": "edge-018",
+      "source": "ts-travel-service",
+      "target": "ts-seat-service",
+      "relation": "CALLS",
+      "call_count": 2768
+    },
+    {
+      "edge_id": "edge-019",
+      "source": "ts-travel2-service",
+      "target": "ts-order-other-service",
+      "relation": "CALLS",
+      "call_count": 2049
+    },
+    {
+      "edge_id": "edge-020",
+      "source": "ts-travel-service",
+      "target": "ts-order-service",
+      "relation": "CALLS",
+      "call_count": 1384
+    },
+    {
+      "edge_id": "edge-021",
+      "source": "ts-food-service",
+      "target": "ts-food-map-service",
+      "relation": "CALLS",
+      "call_count": 1110
+    },
+    {
+      "edge_id": "edge-022",
+      "source": "ts-food-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 1110
+    },
+    {
+      "edge_id": "edge-023",
+      "source": "ts-food-service",
+      "target": "ts-travel-service",
+      "relation": "CALLS",
+      "call_count": 555
+    },
+    {
+      "edge_id": "edge-024",
+      "source": "ts-admin-basic-info-service",
+      "target": "ts-config-service",
+      "relation": "CALLS",
+      "call_count": 228
+    },
+    {
+      "edge_id": "edge-025",
+      "source": "ts-admin-travel-service",
+      "target": "ts-travel-service",
+      "relation": "CALLS",
+      "call_count": 227
+    },
+    {
+      "edge_id": "edge-026",
+      "source": "ts-admin-travel-service",
+      "target": "ts-travel2-service",
+      "relation": "CALLS",
+      "call_count": 227
+    },
+    {
+      "edge_id": "edge-027",
+      "source": "ts-order-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 227
+    },
+    {
+      "edge_id": "edge-028",
+      "source": "ts-admin-basic-info-service",
+      "target": "ts-price-service",
+      "relation": "CALLS",
+      "call_count": 227
+    },
+    {
+      "edge_id": "edge-029",
+      "source": "ts-preserve-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 198
+    },
+    {
+      "edge_id": "edge-030",
+      "source": "ts-inside-payment-service",
+      "target": "ts-order-service",
+      "relation": "CALLS",
+      "call_count": 174
+    },
+    {
+      "edge_id": "edge-031",
+      "source": "ts-consign-service",
+      "target": "ts-consign-price-service",
+      "relation": "CALLS",
+      "call_count": 172
+    },
+    {
+      "edge_id": "edge-032",
+      "source": "ts-security-service",
+      "target": "ts-order-service",
+      "relation": "CALLS",
+      "call_count": 150
+    },
+    {
+      "edge_id": "edge-033",
+      "source": "ts-security-service",
+      "target": "ts-order-other-service",
+      "relation": "CALLS",
+      "call_count": 150
+    },
+    {
+      "edge_id": "edge-034",
+      "source": "ts-order-other-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 125
+    },
+    {
+      "edge_id": "edge-035",
+      "source": "ts-preserve-other-service",
+      "target": "ts-station-service",
+      "relation": "CALLS",
+      "call_count": 102
+    },
+    {
+      "edge_id": "edge-036",
+      "source": "ts-preserve-service",
+      "target": "ts-security-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-037",
+      "source": "ts-preserve-service",
+      "target": "ts-contacts-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-038",
+      "source": "ts-preserve-service",
+      "target": "ts-travel-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-039",
+      "source": "ts-preserve-service",
+      "target": "ts-ticketinfo-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-040",
+      "source": "ts-preserve-service",
+      "target": "ts-seat-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-041",
+      "source": "ts-preserve-service",
+      "target": "ts-order-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-042",
+      "source": "ts-preserve-service",
+      "target": "ts-user-service",
+      "relation": "CALLS",
+      "call_count": 99
+    },
+    {
+      "edge_id": "edge-043",
+      "source": "ts-inside-payment-service",
+      "target": "ts-order-other-service",
+      "relation": "CALLS",
+      "call_count": 94
+    },
+    {
+      "edge_id": "edge-044",
+      "source": "ts-inside-payment-service",
+      "target": "ts-payment-service",
+      "relation": "CALLS",
+      "call_count": 88
+    },
+    {
+      "edge_id": "edge-045",
+      "source": "ts-preserve-other-service",
+      "target": "ts-security-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-046",
+      "source": "ts-preserve-other-service",
+      "target": "ts-contacts-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-047",
+      "source": "ts-preserve-other-service",
+      "target": "ts-travel2-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-048",
+      "source": "ts-preserve-other-service",
+      "target": "ts-ticketinfo-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-049",
+      "source": "ts-preserve-other-service",
+      "target": "ts-seat-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-050",
+      "source": "ts-preserve-other-service",
+      "target": "ts-order-other-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-051",
+      "source": "ts-preserve-other-service",
+      "target": "ts-user-service",
+      "relation": "CALLS",
+      "call_count": 51
+    },
+    {
+      "edge_id": "edge-052",
+      "source": "ts-preserve-service",
+      "target": "ts-food-service",
+      "relation": "CALLS",
+      "call_count": 50
+    },
+    {
+      "edge_id": "edge-053",
+      "source": "ts-preserve-service",
+      "target": "ts-assurance-service",
+      "relation": "CALLS",
+      "call_count": 46
+    },
+    {
+      "edge_id": "edge-054",
+      "source": "ts-preserve-other-service",
+      "target": "ts-food-service",
+      "relation": "CALLS",
+      "call_count": 31
+    },
+    {
+      "edge_id": "edge-055",
+      "source": "ts-preserve-other-service",
+      "target": "ts-assurance-service",
+      "relation": "CALLS",
+      "call_count": 25
+    }
+  ]
+}

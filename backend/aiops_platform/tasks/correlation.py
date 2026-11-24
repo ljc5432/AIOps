@@ -76,7 +76,7 @@ def _correlation_business(db: Session, task: TaskRun) -> tuple[str | None, dict]
             start_time=r.start_time,
             end_time=r.end_time,
             anomaly_score=r.anomaly_score or 0.0,
-            source_refs=r.source_refs,
+            source_refs={**(r.source_refs or {}), "raw_score": r.raw_score},
         )
         for r in anomalous_rows
     ]

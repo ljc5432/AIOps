@@ -1,0 +1,107 @@
+{
+  "scenario_id": "re2ob_checkoutservice_cpu_1",
+  "generated_data": false,
+  "source": "RCAEval RE2-OB traces.parquet (cross-service parent->child span counts)",
+  "nodes": [
+    {
+      "id": "checkoutservice",
+      "entity_type": "SERVICE",
+      "name": "checkoutservice"
+    },
+    {
+      "id": "currencyservice",
+      "entity_type": "SERVICE",
+      "name": "currencyservice"
+    },
+    {
+      "id": "emailservice",
+      "entity_type": "SERVICE",
+      "name": "emailservice"
+    },
+    {
+      "id": "frontend",
+      "entity_type": "SERVICE",
+      "name": "frontend"
+    },
+    {
+      "id": "paymentservice",
+      "entity_type": "SERVICE",
+      "name": "paymentservice"
+    },
+    {
+      "id": "productcatalogservice",
+      "entity_type": "SERVICE",
+      "name": "productcatalogservice"
+    },
+    {
+      "id": "recommendationservice",
+      "entity_type": "SERVICE",
+      "name": "recommendationservice"
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-001",
+      "source": "frontend",
+      "target": "productcatalogservice",
+      "relation": "CALLS",
+      "call_count": 84412
+    },
+    {
+      "edge_id": "edge-002",
+      "source": "frontend",
+      "target": "currencyservice",
+      "relation": "CALLS",
+      "call_count": 52421
+    },
+    {
+      "edge_id": "edge-003",
+      "source": "frontend",
+      "target": "recommendationservice",
+      "relation": "CALLS",
+      "call_count": 12929
+    },
+    {
+      "edge_id": "edge-004",
+      "source": "recommendationservice",
+      "target": "productcatalogservice",
+      "relation": "CALLS",
+      "call_count": 12929
+    },
+    {
+      "edge_id": "edge-005",
+      "source": "checkoutservice",
+      "target": "currencyservice",
+      "relation": "CALLS",
+      "call_count": 2323
+    },
+    {
+      "edge_id": "edge-006",
+      "source": "checkoutservice",
+      "target": "productcatalogservice",
+      "relation": "CALLS",
+      "call_count": 1655
+    },
+    {
+      "edge_id": "edge-007",
+      "source": "frontend",
+      "target": "checkoutservice",
+      "relation": "CALLS",
+      "call_count": 669
+    },
+    {
+      "edge_id": "edge-008",
+      "source": "checkoutservice",
+      "target": "paymentservice",
+      "relation": "CALLS",
+      "call_count": 669
+    },
+    {
+      "edge_id": "edge-009",
+      "source": "checkoutservice",
+      "target": "emailservice",
+      "relation": "CALLS",
+      "call_count": 669
+    }
+  ]
+}

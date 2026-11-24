@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from ...core.metrics import record_knowledge_retrieval
 from ...db.models_correlation import AnomalyEvent, CorrelationRun, RootCauseCandidate
 from ...db.models_data import EntityMapping, GraphEdge, GraphSnapshot, LogRecord, MetricRecord, SpanRecord
 from ...db.models_detection import DetectionResult, DetectionRun
@@ -166,6 +167,7 @@ def get_topology(dataset_version_id: str | None, db: Session) -> dict:
 def search_knowledge(query: str, store: VectorStore, embedder: Embedder, top_k: int = 5) -> dict:
     qvec = embedder.embed([query])[0]
     hits: list[SearchHit] = store.search(qvec, top_k=top_k)
+    record_knowledge_retrieval(len(hits))
     items = [
         {
             "ref_type": "knowledge",

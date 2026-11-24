@@ -16,7 +16,14 @@ class Settings(BaseSettings):
     app_name: str = "aiops-platform"
     app_version: str = "0.1.0"
 
+    # 日志格式：text（本地可读）/ json（生产结构化，供日志采集）
+    log_format: str = "text"
+
     database_url: str = "mysql+pymysql://aiops:aiops@localhost:3306/aiops?charset=utf8mb4"
+    # 连接池：后端与 worker 各自持有一份，注意不超过 MySQL max_connections
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_recycle: int = 1800
 
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str = "redis://localhost:6379/1"
@@ -52,6 +59,27 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 64
     knowledge_top_k: int = 5
+    # 检索相关度下限（余弦）。低于该分数的片段不进入 prompt，避免把无关内容交给大模型。
+    # 实测（28 条评测集，按小节切块）：正例 top1 0.47~0.84，无关问题 0.26~0.53。
+    # 注意 0.4~0.55 区间会与弱正例重叠（如「JVM 调参」0.53 vs 弱正例 0.47），
+    # 单靠阈值无法区分「同领域但无答案」，该部分由 prompt 的「未覆盖」约束兜底。
+    knowledge_min_score: float = 0.4
+    # 相对阈值：只保留分数 >= top1 * ratio 的片段，用于裁掉「绝对分尚可但明显弱于首条」的尾部；
+    # 0 表示关闭。实测 top1=0.74、第 4/5 条 0.58，取 0.85 可只保留前 3 条。
+    knowledge_relative_score: float = 0.85
+    # 相关性判定：阈值无法区分「同领域但知识库无答案」的问题，改用 LLM 判断片段能否支撑回答。
+    # 仅在使用真实 LLM 时生效（MockLLM 离线模式自动跳过），判定失败时按可回答处理（fail-open）。
+    knowledge_relevance_gate: bool = True
+    # 多轮追问改写：结合历史把「它/这个……」等指代型短问改写为独立检索问句（需配置 LLM_API_KEY）
+    chat_query_rewrite: bool = True
+
+    # ---- 认证鉴权 ----
+    # 关闭后所有接口匿名可访问（仅用于本地开发/自动化测试；生产必须开启）
+    auth_enabled: bool = True
+    jwt_secret_key: str = "change-me-in-production"
+    jwt_expire_minutes: int = 720  # 12 小时
+    # 首次启动时若 users 表为空，自动创建 admin 账号（密码应立即修改）
+    admin_initial_password: str = "admin123"
 
     # ---- Stage 4：LLM（OpenAI 兼容接口，默认 DeepSeek）----
     llm_base_url: str = "https://api.deepseek.com"

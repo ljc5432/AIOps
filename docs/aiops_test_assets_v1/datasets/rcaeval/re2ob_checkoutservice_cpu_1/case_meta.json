@@ -1,0 +1,14 @@
+{
+  "case": "re2ob_checkoutservice_cpu_1",
+  "dataset": "RE2-OB",
+  "system_name": "Online Boutique",
+  "root_cause_service": "checkoutservice",
+  "fault": "cpu",
+  "fault_description": "CPU stress",
+  "inject_time": 1705354566,
+  "source": "RCAEval (https://huggingface.co/datasets/phamquiluan/RCAEval)",
+  "trace_included": false,
+  "metrics_resolution_s": 5,
+  "logs_retained": 5000,
+  "logs_keyword_hits": 0
+}

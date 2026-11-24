@@ -1,4 +1,4 @@
-# 部署说明（Docker Compose）
+﻿# 部署说明（Docker Compose）
 
 全栈一键部署：MySQL 8 + Redis 7 + Qdrant + 后端（FastAPI）+ Celery worker + 前端（Nginx 静态托管 + `/api` 反代）。
 
@@ -17,15 +17,18 @@ Copy-Item .env.example .env      # 按需修改配置（见下）
 docker compose up -d --build
 ```
 
-启动完成后：
+启动完成后（`.env` 默认启用 TLS，自签名证书需浏览器放行）：
 
-- 前端：http://localhost:8080
-- 后端 API（经 nginx 反代）：http://localhost:8080/api/...
-- 后端直连（调试）：http://localhost:8000
-- OpenAPI 文档：http://localhost:8000/docs
-- 健康检查：http://localhost:8000/health
+- 前端：https://localhost:<FRONTEND_TLS_PORT>（本仓库实际 `.env` 为 18443，`.env.example` 为 8443）
+- 后端 API（经 nginx 反代）：https://localhost:<FRONTEND_TLS_PORT>/api/...
+- 后端直连（仅回环，调试）：http://127.0.0.1:18000
+- 健康检查：https://localhost:<FRONTEND_TLS_PORT>/health（HTTP 侧同样可访问）
+- 指标：http://127.0.0.1:18000/metrics（仅内网抓取）
+- 接口文档：`APP_ENV=prod` 时已关闭 `/docs` 与 `/openapi.json`
 
-首次启动时 `seed` 服务会自动导入演示数据（预置数据集 core_scenario + 知识库 runbooks），开箱即有数据可演示。
+业务接口默认要求登录（`AUTH_ENABLED=true`），首次账号由 `ADMIN_INITIAL_PASSWORD` 创建。
+
+演示数据不再随启动导入，需要时执行 `docker compose --profile seed run --rm seed`（见「演示数据」）。
 
 查看状态与日志：
 
@@ -45,7 +48,7 @@ docker compose down -v          # 同时删除数据卷（清空 MySQL/Qdrant �
 
 ## 端口冲突处理
 
-默认主机端口：MySQL 3306、Redis 6379、Qdrant 6333、后端 8000、前端 8080。
+默认主机端口：MySQL 3306、Redis 6379、Qdrant 6333、后端 8000（仅回环）、前端 8080 与 TLS 443。
 若本机已占用（如本地开发服务），在 `deploy/.env` 中改用非冲突端口：
 
 ```env
@@ -54,9 +57,10 @@ REDIS_HOST_PORT=16379
 QDRANT_HOST_PORT=16333
 BACKEND_HOST_PORT=18000
 FRONTEND_PORT=18080
+FRONTEND_TLS_PORT=18443
 ```
 
-改后前端访问 http://localhost:18080 。容器内部服务间通信仍用容器名与默认端口，不受影响。
+改后访问 https://localhost:18443 。除前端外，其余端口均只绑定 `127.0.0.1`。
 
 ## 配置项（deploy/.env）
 
@@ -67,7 +71,9 @@ FRONTEND_PORT=18080
 | `DATABASE_URL` | `mysql+pymysql://aiops:aiops@mysql:3306/aiops` | 容器内用容器名 `mysql`，勿改主机地址 |
 | `CELERY_BROKER_URL` | `redis://redis:6379/1` | 容器内用容器名 `redis` |
 | `QDRANT_URL` | `http://qdrant:6333` | 容器内用容器名 `qdrant` |
-| `CORS_ORIGINS` | `http://localhost:8080` | 前端地址（前端经 nginx 同源访问，通常无需改） |
+| `CORS_ORIGINS` | `http://localhost:8080,https://localhost:8443` | 前端地址（同源反代时通常无需改） |
+| `FRONTEND_TLS_PORT` | `8443` | 前端 HTTPS 宿主机端口，80 端口跳转目标 |
+| `TLS_CERT_DIR` | `./certs` | 证书目录，需含 `server.crt` / `server.key` |
 | `EMBEDDING_PROVIDER` | `fake` | 见下「降级策略」 |
 | `LLM_API_KEY` | 空 | 为空时诊断降级 MockLLM |
 | `PRESET_DATASET_DIR` | `/docs/aiops_test_assets_v1/datasets` | 预置数据集在镜像内的路径 |
@@ -94,38 +100,46 @@ LLM_MODEL=deepseek-chat
 
 ## 演示数据
 
-`seed` 服务在 `backend` 健康后自动执行 `python scripts/seed_demo_data.py`，导入：
+`seed` 默认不随 `up` 执行，需要时显式运行：
+
+```powershell
+docker compose --profile seed run --rm seed
+```
+
+导入：
 
 1. 预置数据集 `core_scenario`（指标/日志/事件/清单/拓扑）+ 构建服务图
 2. 知识库 5 篇 runbook 语料（向量化写入 Qdrant）
 
-幂等：重复执行或重启不产生重复数据。如需清空后重新 seed：
+幂等：重复执行不产生重复数据。如需清空后重新 seed：
 
 ```powershell
 docker compose down -v            # 清空数据卷
-docker compose up -d --build      # 重建并重新 seed
+docker compose up -d             # 重建空库
+docker compose --profile seed run --rm seed
 ```
 
 ## 验证部署
 
-> 以下示例使用默认端口（前端 8080、后端 8000）。若你在 `.env` 覆盖了 `FRONTEND_PORT` / `BACKEND_HOST_PORT`（如 18080 / 18000），请把命令里的端口替换成你设置的值。
+> 以下示例按 `.env.example` 的 TLS 端口 8443；本仓库实际 `.env` 为 18443，请按实际值替换。自签名证书需加 `-k`。
 
 ```powershell
 # 1. 服务健康
 docker compose ps
 
 # 2. 前端可访问
-curl http://localhost:8080            # 应返回 200
+curl.exe -k https://localhost:8443            # 应返回 200
 
-# 3. 后端健康（经 nginx 反代；健康端点在根路径 /health，不是 /api/health）
-curl http://localhost:8080/health     # 应返回 200 + {"status":"ok"}
+# 3. 后端健康（健康端点在根路径 /health）
+curl.exe -k https://localhost:8443/health     # 应返回 200 + {"status":"ok"}
 
 # 4. worker 已注册诊断任务（日志应含 diagnosis.run_analysis）
 docker compose logs worker | Select-String "diagnosis"
 
-# 5. 开箱有演示数据
-curl "http://localhost:8080/api/datasets"                      # 非空
-curl "http://localhost:8080/api/knowledge/search?q=连接池"      # hits 非空
+# 5. 登录后访问业务接口（token 从 /api/auth/login 获取）
+$body = '{"username":"admin","password":"<ADMIN_INITIAL_PASSWORD>"}'
+$token = (curl.exe -s -k -X POST -H "Content-Type: application/json" --data-binary $body https://localhost:8443/api/auth/login | ConvertFrom-Json).access_token
+curl.exe -s -k -H "Authorization: Bearer $token" https://localhost:8443/api/datasets
 ```
 
 ## 常见问题

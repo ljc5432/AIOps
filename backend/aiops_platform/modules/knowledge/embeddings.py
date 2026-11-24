@@ -112,3 +112,23 @@ def get_embedder() -> Embedder:
 
 def get_embedding_dim() -> int:
     return get_settings().embedding_dim
+
+
+def validate_embedding_dim(embedder: Embedder | None = None) -> int:
+    """校验模型输出维度与配置/集合维度一致；不一致直接失败，避免写入错维向量。"""
+    settings = get_settings()
+    emb = embedder or get_embedder()
+    if emb.dim != settings.embedding_dim:
+        raise RuntimeError(
+            f"embedding 维度不一致：模型实际输出 {emb.dim}，配置 EMBEDDING_DIM={settings.embedding_dim}；"
+            "请统一配置后重建向量集合"
+        )
+    return emb.dim
+
+
+def warmup_embedder() -> int:
+    """启动预热：加载模型并完成一次真实编码，同时校验维度（失败则快速报错）。"""
+    emb = get_embedder()
+    dim = validate_embedding_dim(emb)
+    emb.embed(["预热"])
+    return dim

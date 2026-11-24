@@ -1,11 +1,14 @@
 """任务生命周期管理：状态流转、事件记录、错误捕获，见 0.4 §3/§4/§6。"""
 import logging
+import time
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
 from ..core.enums import ErrorCategory, TaskStatus
 from ..core.errors import PlatformError
+from ..core.logging import task_id_var
+from ..core.metrics import record_task_run
 from ..core.time import utcnow
 from ..db.models import TaskEvent, TaskRun
 from ..db.session import get_session_factory
@@ -72,6 +75,8 @@ def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
             category=ErrorCategory.VALIDATION_ERROR,
         )
     try:
+        ctx_token = task_id_var.set(task_id)
+        started = time.perf_counter()
         if task.status in (TaskStatus.PENDING.value, TaskStatus.QUEUED.value):
             transition(db, task, TaskStatus.RUNNING, reason="worker 开始执行")
         result_code, output = business_fn(db, task)
@@ -83,6 +88,7 @@ def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
             business_result_code=result_code,
             output_refs=output,
         )
+        record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
         return {
             "task_id": task_id,
             "status": task.status,
@@ -97,6 +103,7 @@ def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
             reason=f"{e.error_code}: {e.message}",
             error_summary=f"{e.error_code}: {e.message}",
         )
+        record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
         raise
     except Exception as e:  # noqa: BLE001
         logger.exception("任务 %s 未预期错误", task_id)
@@ -107,6 +114,8 @@ def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
             reason=f"{type(e).__name__}: {e}",
             error_summary=f"{type(e).__name__}: {e}",
         )
+        record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
         raise
     finally:
+        task_id_var.reset(ctx_token)
         db.close()
