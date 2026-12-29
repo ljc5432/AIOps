@@ -3,14 +3,10 @@
 SQLite + mocked publication, NOT Redis/MySQL capacity or actual crash-recovery tests.
 """
 from datetime import timedelta
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import create_engine, event
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy import event
 
 from aiops_platform.api.routers import tasks as router
 from aiops_platform.core.time import utcnow
@@ -54,61 +50,6 @@ def test_baseline_old_running_attempt_is_skipped_on_redelivery():
     result = base.execute_managed_task("bench-abandoned", business)
     assert result["status"] == "RUNNING"
     business.assert_not_called()
-
-
-def test_baseline_concurrent_first_detector_registration_hits_unique_constraint(tmp_path):
-    from aiops_platform.db.models_detection import Detector, DetectorVersion
-    from aiops_platform.modules.detection import registry
-
-    both_absent = Barrier(2, timeout=10)
-
-    class RegisterSession(Session):
-        def scalar(self, statement, *args, **kwargs):
-            value = super().scalar(statement, *args, **kwargs)
-            if statement.column_descriptions[0].get("entity") is Detector and value is None:
-                both_absent.wait()
-            return value
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'registration.sqlite'}")
-    Detector.__table__.create(engine)
-    DetectorVersion.__table__.create(engine)
-    try:
-        def register(_):
-            with RegisterSession(engine) as db:
-                try:
-                    result = registry.get("statistical_zscore")().get_or_create_version(db)
-                    db.commit()
-                    return result
-                except IntegrityError:
-                    db.rollback()
-                    return "unique-conflict"
-
-        with ThreadPoolExecutor(max_workers=2) as workers:
-            results = list(workers.map(register, range(2)))
-        assert results.count("unique-conflict") == 1
-        with Session(engine) as db:
-            assert db.query(Detector).count() == db.query(DetectorVersion).count() == 1
-    finally:
-        engine.dispose()
-
-
-def test_baseline_long_error_event_exceeds_declared_mysql_column_length():
-    from aiops_platform.db.models import TaskEvent
-
-    with get_session_factory()() as db:
-        db.add(TaskRun(task_id="bench-long-error", task_type="SAMPLE", status="QUEUED"))
-        db.commit()
-
-    def fail(db, task):
-        raise ValueError("synthetic error " * 40)
-
-    with pytest.raises(ValueError):
-        base.execute_managed_task("bench-long-error", fail)
-    with get_session_factory()() as db:
-        failure = db.query(TaskEvent).filter_by(task_id="bench-long-error", to_status="FAILED").one()
-        # SQLite does not enforce VARCHAR length. MySQL strict mode rejects this event
-        # and rolls back FAILED, as observed in the real MySQL cold-detection run.
-        assert len(failure.reason) > TaskEvent.__table__.c.reason.type.length == 255
 
 
 def test_baseline_pending_uploads_with_same_name_reference_overwritten_file(client, monkeypatch, tmp_path):

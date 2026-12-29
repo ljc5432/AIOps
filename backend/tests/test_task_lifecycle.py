@@ -133,6 +133,44 @@ def test_failed_attempt_rolls_back_and_cannot_be_replayed(error):
         assert db.query(DetectionRun).count() == 0
 
 
+@pytest.mark.parametrize("message", ["短错误", "x" * 255, "错误🔧" * 150, "错误🔧" * 10000])
+def test_long_failure_saves_terminal_state_and_bounded_summaries(message):
+    with get_session_factory()() as db:
+        db.add(TaskRun(task_id="long-error", task_type="SAMPLE", status="QUEUED"))
+        db.commit()
+
+    def fail(db, task):
+        db.add(DetectionRun(task_id=task.task_id))
+        db.flush()
+        raise ValueError(message)
+
+    with pytest.raises(ValueError) as error:
+        base.execute_managed_task("long-error", fail)
+    assert str(error.value) == message
+    summary = f"ValueError: {message}"
+    with get_session_factory()() as db:
+        task = db.get(TaskRun, "long-error")
+        assert task.status == "FAILED" and task.finished_at is not None and task.attempt_count == 1
+        assert db.query(DetectionRun).count() == 0
+        events = db.query(TaskEvent).filter_by(task_id=task.task_id).order_by(TaskEvent.id).all()
+        assert [event.to_status for event in events] == ["RUNNING", "FAILED"]
+        assert 0 < len(events[-1].reason) <= 255
+        assert events[-1].reason == (summary if len(summary) <= 255 else summary[:252] + "...")
+        assert task.error_summary == (summary if len(summary) <= 8192 else summary[:8189] + "...")
+        assert len(task.error_summary.encode("utf-8")) < 65536
+
+
+def test_transition_bounds_non_failure_reason_without_changing_short_text():
+    with get_session_factory()() as db:
+        task = TaskRun(task_id="event-limit", task_type="SAMPLE", status="PENDING")
+        db.add(task)
+        db.commit()
+        base.transition(db, task, TaskStatus.QUEUED, reason="排队" * 200)
+        base.transition(db, task, TaskStatus.RUNNING, reason="worker starts")
+        assert len(task.events[0].reason) == 255 and task.events[0].reason.endswith("...")
+        assert task.events[1].reason == "worker starts"
+
+
 def test_concurrent_workers_claim_the_same_queued_task_once(tmp_path, monkeypatch):
     """两个独立连接均先读到 QUEUED，验证条件更新能阻止重复执行。"""
     both_read = Barrier(2, timeout=10)

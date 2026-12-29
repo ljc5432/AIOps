@@ -1,0 +1,299 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-29T12:45:20.023248+00:00",
+  "workload": {
+    "version": 1,
+    "name": "repeated-detection-on-fixed-dataset",
+    "duration_s": 10,
+    "rate_per_s": 2,
+    "max_in_flight": 8,
+    "request_timeout_s": 20,
+    "drain_timeout_s": 180,
+    "poll_interval_s": 2,
+    "seed": 20261227,
+    "operations": [
+      {
+        "kind": "detection_submit",
+        "weight": 3
+      },
+      {
+        "kind": "task_list",
+        "weight": 1,
+        "limit": 20
+      }
+    ]
+  },
+  "workload_sha256": "c0eb22db53cf0021bf1ec1cad9d79ea98b5aa1653752364e264a7b1448ce0549",
+  "data_files": {
+    "metrics-medium.csv": {
+      "sha256": "2ab549fd444f8054cb7831d3382ba9d8c03f1712dda3e471c0506e858ee692e7",
+      "rows": 54000,
+      "bytes": 3489001
+    }
+  },
+  "runtime": {
+    "mode": "mysql-redis-celery",
+    "db_pool_size": 10,
+    "db_max_overflow": 20,
+    "celery_eager": false,
+    "sample_service_seconds": 1,
+    "worker_concurrency_declared": "2",
+    "worker_pool_declared": "threads",
+    "server_os": "Windows",
+    "resource_profile": "native-app-no-container-quota-infra-compose-limits",
+    "schema_setup": "create_all",
+    "external_llm": false,
+    "ingress": "direct-api-no-nginx"
+  },
+  "client": {
+    "python": "3.12.3",
+    "os": "Windows",
+    "machine": "AMD64",
+    "cpu_count": 24,
+    "httpx": "0.28.1"
+  },
+  "code": {
+    "git_revision": "3cf0a2c31914fdfd7df37777f1999971bfe43237",
+    "git_dirty": true,
+    "runner_sha256": "b9001c8862365faa5374e030b529fd25c8e42d1357b016ce5d4d6a568a2297f6",
+    "application_sha256": "f0ae87f0b1a8aedd3b47200f4fa1f5a4d260ebfddb92b4f0a94895875cf5e123"
+  },
+  "code_changed_during_run": false,
+  "initial_state": {
+    "tasks": 3,
+    "datasets": 0
+  },
+  "setup_excluded_from_workload": {
+    "ingested_rows": 54000,
+    "client_observed_ms": 46453.02670000092,
+    "queue_wait_ms": 0.0,
+    "execution_ms": 45000.0
+  },
+  "summary": {
+    "planned_arrivals": 20,
+    "sent_primary": 20,
+    "client_skipped": 0,
+    "skip_reasons": {},
+    "primary_outcomes": {
+      "ok": 8,
+      "accepted": 12
+    },
+    "http_status_counts": {
+      "200": 8,
+      "202": 12
+    },
+    "accepted_responses": 12,
+    "unique_accepted_tasks": 12,
+    "uncertain_submission_outcomes": 0,
+    "terminal_observed": 12,
+    "succeeded_observed": 12,
+    "outstanding_at_cutoff": 0,
+    "observed_task_states": {
+      "SUCCEEDED": 12
+    },
+    "load_wall_s": 9.995705499997712,
+    "total_wall_s": 41.075271699999576,
+    "configured_arrival_rate_per_s": 2,
+    "accepted_responses_per_load_s": 1.2005155614081213,
+    "succeeded_tasks_per_total_s": 0.2921465763548467,
+    "succeeded_observed_during_arrivals": 1,
+    "primary_latency_ms": {
+      "n": 20,
+      "p50": 34.7,
+      "p95": 53.234,
+      "p99": 58.591,
+      "max": 59.93
+    },
+    "scheduler_lag_ms": {
+      "n": 20,
+      "p50": 7.469,
+      "p95": 21.088,
+      "p99": 22.093,
+      "max": 22.345
+    },
+    "poll_requests": 117,
+    "poll_outcomes": {
+      "ok": 117
+    },
+    "by_operation": {
+      "detection_submit": {
+        "count": 12,
+        "outcomes": {
+          "accepted": 12
+        },
+        "latency_ms": {
+          "n": 12,
+          "p50": 38.69,
+          "p95": 56.053,
+          "p99": 59.155,
+          "max": 59.93
+        }
+      },
+      "task_list": {
+        "count": 8,
+        "outcomes": {
+          "ok": 8
+        },
+        "latency_ms": {
+          "n": 8,
+          "p50": 14.233,
+          "p95": 23.166,
+          "p99": 23.977,
+          "max": 24.179
+        }
+      }
+    },
+    "task_timings_ms": {
+      "queue_wait": {
+        "n": 12,
+        "p50": 12500.0,
+        "p95": 25250.0,
+        "p99": 27450.0,
+        "max": 28000.0
+      },
+      "execution": {
+        "n": 12,
+        "p50": 6000.0,
+        "p95": 7350.0,
+        "p99": 8670.0,
+        "max": 9000.0
+      },
+      "server_end_to_end": {
+        "n": 12,
+        "p50": 18500.0,
+        "p95": 29350.0,
+        "p99": 30670.0,
+        "max": 31000.0
+      },
+      "client_observed_end_to_end": {
+        "n": 12,
+        "p50": 19002.916,
+        "p95": 30084.449,
+        "p99": 31190.706,
+        "max": 31467.271
+      }
+    },
+    "by_task_type": {
+      "DETECTION": {
+        "count": 12,
+        "states": {
+          "SUCCEEDED": 12
+        },
+        "queue_wait": {
+          "n": 12,
+          "p50": 12500.0,
+          "p95": 25250.0,
+          "p99": 27450.0,
+          "max": 28000.0
+        },
+        "execution": {
+          "n": 12,
+          "p50": 6000.0,
+          "p95": 7350.0,
+          "p99": 8670.0,
+          "max": 9000.0
+        }
+      }
+    },
+    "idempotency": {
+      "accepted_responses": 0,
+      "distinct_task_ids": 0,
+      "extra_tasks": 0,
+      "verdict": "insufficient_samples"
+    }
+  },
+  "purpose": "registration and failed-state correctness regression",
+  "repetitions": 1,
+  "mysql_probes": {
+    "schema_version": 1,
+    "mysql_strict_mode": true,
+    "isolation": "REPEATABLE-READ",
+    "registration": [
+      {
+        "case": "cold-detector",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      },
+      {
+        "case": "cold-version",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      },
+      {
+        "case": "cold-detector",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      },
+      {
+        "case": "cold-version",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      },
+      {
+        "case": "cold-detector",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      },
+      {
+        "case": "cold-version",
+        "callers_committed": 2,
+        "distinct_version_ids": 1,
+        "detector_rows": 1,
+        "version_rows": 1
+      }
+    ],
+    "caller_transaction": {
+      "caller_work_preserved_before_rollback": true,
+      "registration_committed_early": false,
+      "rows_after_rollback": 0
+    },
+    "warm_path": {
+      "warm_path_write_statements": 0,
+      "existing_metadata_preserved": true
+    },
+    "failure_events": [
+      {
+        "input_characters": 21,
+        "status": "FAILED",
+        "event_reason_characters": 33,
+        "error_summary_characters": 33,
+        "error_summary_utf8_bytes": 33,
+        "partial_business_writes_rolled_back": true
+      },
+      {
+        "input_characters": 500,
+        "status": "FAILED",
+        "event_reason_characters": 255,
+        "error_summary_characters": 512,
+        "error_summary_utf8_bytes": 1612,
+        "partial_business_writes_rolled_back": true
+      },
+      {
+        "input_characters": 50000,
+        "status": "FAILED",
+        "event_reason_characters": 255,
+        "error_summary_characters": 8192,
+        "error_summary_utf8_bytes": 26181,
+        "partial_business_writes_rolled_back": true
+      }
+    ]
+  },
+  "workload_worker_error_log_count": 0,
+  "comparison_limit": "Starting database counts differ from the original baseline; do not claim throughput or latency improvements.",
+  "notes": [
+    "Fresh isolated MySQL/Redis benchmark project; native Windows threads worker concurrency=2.",
+    "Six deterministic registration races used unique synthetic detector keys; statistical_zscore was not pre-registered.",
+    "The three FAILED rows in initial_state are deliberate direct-worker failure probes, excluded from HTTP workload measurements.",
+    "Raw local logs, hostnames, personal directories and request payloads are excluded."
+  ]
+}

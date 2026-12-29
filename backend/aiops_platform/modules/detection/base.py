@@ -15,11 +15,39 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from ...core.enums import ErrorCategory
 from ...core.errors import PlatformError
 from ...db.models_detection import Detector, DetectorVersion
+
+
+def _get_or_create_registration(db: Session, model, identity: dict, values: dict):
+    """Let the unique index arbitrate registration without committing caller work.
+
+    The usual, already-registered path is read-only. On a cold-path race an atomic
+    insert keeps the transaction usable, and a locking/current read sees the winner
+    even when MySQL REPEATABLE READ already established an older snapshot.
+    """
+    lookup = select(model).filter_by(**identity)
+    existing = db.scalar(lookup)
+    if existing is not None:
+        return existing
+
+    dialect = db.get_bind().dialect.name
+    if dialect == "mysql":
+        statement = mysql_insert(model).values(**identity, **values)
+        primary_key = next(iter(model.__table__.primary_key))
+        statement = statement.on_duplicate_key_update(**{primary_key.key: primary_key})
+    elif dialect == "sqlite":
+        statement = sqlite_insert(model).values(**identity, **values)
+        statement = statement.on_conflict_do_nothing(index_elements=list(identity))
+    else:
+        raise NotImplementedError(f"Detector registration does not support database dialect: {dialect}")
+    db.execute(statement)
+    return db.scalars(lookup.with_for_update()).one()
 
 
 @dataclass
@@ -81,32 +109,16 @@ class BaseDetector(ABC):
         """对特征块执行检测，返回每个主体的检测结果。"""
 
     def get_or_create_version(self, db: Session) -> str:
-        """幂等持久化 Detector + DetectorVersion，返回 detector_version_id。"""
-        det = db.scalar(select(Detector).where(Detector.detector_key == self.detector_key))
-        if det is None:
-            det = Detector(
-                detector_key=self.detector_key,
-                name=self.name or self.detector_key,
-                description=self.description,
-                detector_type=self.detector_type,
-            )
-            db.add(det)
-            db.flush()
-        dver = db.scalar(
-            select(DetectorVersion).where(
-                DetectorVersion.detector_key == self.detector_key,
-                DetectorVersion.version == self.version,
-            )
+        """并发复用 Detector / DetectorVersion；事务仍由调用方提交或回滚。"""
+        det = _get_or_create_registration(
+            db, Detector, {"detector_key": self.detector_key},
+            {"name": self.name or self.detector_key, "description": self.description,
+             "detector_type": self.detector_type},
         )
-        if dver is None:
-            dver = DetectorVersion(
-                detector_id=det.detector_id,
-                detector_key=self.detector_key,
-                version=self.version,
-                default_config=self.default_config,
-            )
-            db.add(dver)
-            db.flush()
+        dver = _get_or_create_registration(
+            db, DetectorVersion, {"detector_key": self.detector_key, "version": self.version},
+            {"detector_id": det.detector_id, "default_config": self.default_config},
+        )
         return dver.detector_version_id
 
 

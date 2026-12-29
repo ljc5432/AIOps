@@ -24,6 +24,8 @@ def main():
     parser.add_argument("--workload", type=Path, default=root / "benchmarks/workloads/duplicates.json")
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--prepare-file")
+    parser.add_argument("--project-name", default="aiops-concurrency-bench")
+    parser.add_argument("--verify-fixes", action="store_true")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -40,7 +42,7 @@ def main():
                 "BENCH_RESOURCE_PROFILE": "native-app-no-container-quota-infra-compose-limits",
                 "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"})
     # Fail before spawning processes unless these ports belong to our isolated compose project.
-    command = ["docker", "compose", "-f", str(root / "deploy/compose.bench.yml"),
+    command = ["docker", "compose", "--project-name", args.project_name, "-f", str(root / "deploy/compose.bench.yml"),
                "-f", str(root / "deploy/compose.bench.native.yml")]
     for service in ("mysql", "redis"):
         port = "3306" if service == "mysql" else "6379"
@@ -74,6 +76,12 @@ def main():
                     time.sleep(.1)
                 else:
                     raise RuntimeError("isolated API readiness timed out")
+            if args.verify_fixes:
+                with (output / "fix-probes.log").open("w", encoding="utf-8") as probe_log:
+                    subprocess.run([sys.executable, "-m", "scripts.concurrency.verify_fixes", "--output",
+                                    str(output / "fix-probes.json")], cwd=root / "backend", env=env,
+                                   stdout=probe_log, stderr=probe_log, timeout=90, check=True,
+                                   creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             worker = spawn(["scripts.concurrency.native_worker"], worker_log)
             # Wait for the actual worker's broker connection/ready marker.
             import redis

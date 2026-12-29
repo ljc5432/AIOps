@@ -145,7 +145,7 @@ docker compose --profile seed run --rm seed
 
 [GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建与拓扑布局测试。布局测试覆盖分支、环路、自环、孤立节点及 API 返回顺序变化。后端测试使用内存 SQLite 与同步任务模式；真实 MySQL、Redis、Qdrant 和外部模型的联通性需要部署后另行验收。
 
-并发评估工具包含固定种子的合成指标、突发提交、重复请求、读写混合、导入竞争和检测任务场景，以及独立的 MySQL / Redis / Celery 环境。报告分别统计请求接收率、任务完成率、排队与执行耗时；当前处于优化前基线阶段，尚未声明生产吞吐量或提升比例。见 [并发评估与优化计划](docs/CONCURRENCY.md)。
+并发评估工具包含固定种子的合成指标、突发提交、重复请求、读写混合、导入竞争和检测任务场景，以及独立的 MySQL / Redis / Celery 环境。已修复检测器首次登记竞争和长异常导致失败状态保存失败的问题；报告分别统计请求接收率、任务完成率、排队与执行耗时，尚未声明生产吞吐量或提升比例。见 [并发评估与优化计划](docs/CONCURRENCY.md)。
 
 ~~~powershell
 # 已安装后端依赖的 Python 环境

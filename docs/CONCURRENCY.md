@@ -1,8 +1,10 @@
 # AIOps 并发评估与优化计划
 
-当前阶段：建立优化前的可复现基线。工具已经实现；分布式容量需要在独立 MySQL / Redis / Celery 环境中实测后填写。不能将异步返回 `202`、SQLite 测试或 SAMPLE 的 sleep 负载，描述为业务系统已支持某个生产 QPS。
+当前阶段：已建立优化前基线，并修复第一批检测器登记与错误终态保存问题。分布式容量仍需单独测量。不能将异步返回 `202`、SQLite 测试或 SAMPLE 的 sleep 负载，描述为业务系统已支持某个生产 QPS。
 
 已完成两组真实 MySQL / Redis / Celery threads 问题复现，发现重复任务以及检测器登记冲突引发的状态卡住，见 [本轮基线记录](../benchmarks/baselines/README.md)。这两组不是容量上限实验。
+
+第一批修复使用数据库原子插入处理登记竞争，兼容 MySQL 的 REPEATABLE READ；已有登记不执行更新。任务事件 reason 限制为 255 字符，error_summary 最多 8,192 字符，避免 UTF-8 长异常再次使失败状态保存失败。无表结构变更，不需要新增迁移。详细验证见 [修复验收](../benchmarks/baselines/fix-p1.md)。
 
 ## 1. 当前问题与证据
 
@@ -10,8 +12,8 @@
 | --- | --- | --- | --- |
 | P0 | 同一次业务请求重复提交会创建多份任务 | `dispatch_task` 每次创建新 ID；相同 `Idempotency-Key` 与请求体的两次 HTTP 请求得到不同 ID | 按用户与幂等键建立唯一约束，并校验请求体摘要；并发重复请求仅创建、发布一份任务；同键不同内容返回冲突 |
 | P0 | 同名上传可能覆盖尚未消费的文件 | 暂存路径仅由 `dataset_name` 与原始文件名拼接；两个待执行上传任务指向同一文件 | 每次上传使用不可碰撞的存储键，保存摘要；同名不同内容并发上传后分别导入各自数据 |
-| P0 | 检测器首次并发登记发生唯一键冲突 | 真实 MySQL / Redis 双线程运行复现 `detector_key` 重复插入；`get_or_create_version` 为先查后插 | 使用数据库唯一约束裁决并处理竞争，保留调用方事务；两条并发请求均复用同一检测器版本 |
-| P0 | 长错误使 FAILED 状态本身保存失败 | 上述唯一键异常字符串超过 `TaskEvent.reason VARCHAR(255)`；MySQL 抛 1406，任务留在 RUNNING | 对事件摘要限长，完整信息另存；在 MySQL strict mode 下验证长异常能可靠进入终态 |
+| 已修复 | 检测器首次并发登记发生唯一键冲突 | 原基线出现 `detector_key` 重复插入 | 原子登记 + 冲突后的 current read；三轮双连接首次登记和三轮版本缺失竞争均复用同一个版本；保留调用方事务 |
+| 已修复 | 长错误使 FAILED 状态本身保存失败 | 原基线因 reason 超过 255 字符触发 MySQL 1406，回滚 FAILED | 事件与错误详情分别限长；MySQL strict mode 下 5 万字符中文 / emoji 异常仍可靠保存 FAILED |
 | P1 | 消息发布与数据库提交之间存在空窗 | 先提交 `QUEUED` 再调用 `_enqueue`；模拟此处进程中断后，只剩排队记录 | 事务 outbox 与可重试发布，允许消息重复但不重复执行业务；覆盖提交后、发布前和发布后确认前的中断 |
 | P1 | RUNNING 任务缺少接管机制 | 条件领取只允许 PENDING / QUEUED；旧 RUNNING 再投递也跳过业务 | 心跳 / 租约、过期接管与 fencing token；验证旧 worker 无法覆盖新尝试结果。`acks_late` 本身不能解决这个问题 |
 | P1 | 接收端没有业务积压上限 | 创建路径中没有用户、任务类型或全局未完成数量检查 | 原子准入控制与明确的 `429` / `503`、重试提示；积压稳定受限，拒绝不创建孤立任务 |
@@ -21,7 +23,7 @@
 
 现有数据库条件更新已经覆盖“同一个 task_id 的同一次尝试被两个 worker 同时领取”的竞争。它不能替代 HTTP 请求幂等、业务副作用幂等或 worker 崩溃恢复。
 
-代码入口：[任务提交](../backend/aiops_platform/api/routers/tasks.py)、[领取与执行](../backend/aiops_platform/tasks/base.py)、[上传](../backend/aiops_platform/api/routers/datasets.py)。[基线复现测试](../backend/tests/test_concurrency_baseline.py) 明确记录优化前行为；修复相应问题时，需要将这些期望改为正确行为，不能为了继续通过而保留缺陷。
+代码入口：[任务提交](../backend/aiops_platform/api/routers/tasks.py)、[领取与执行](../backend/aiops_platform/tasks/base.py)、[上传](../backend/aiops_platform/api/routers/datasets.py)。[基线复现测试](../backend/tests/test_concurrency_baseline.py) 保留尚未修复的行为；已修复的竞争与长异常期望已转为 [登记回归测试](../backend/tests/test_detection_registration.py) 和 [任务生命周期回归测试](../backend/tests/test_task_lifecycle.py)，不再要求出现缺陷。
 
 ## 2. 合成数据
 
@@ -84,6 +86,8 @@ python -m scripts.concurrency.native --workload ../benchmarks/workloads/detectio
 ```
 
 此变体仅把独立测试 MySQL / Redis 映射到 `127.0.0.1:13306` / `16379`，启动前检查端口属于本套 compose。API 与 worker 子进程不继承项目密钥，也不读取 `.env`；当前模型以 `create_all` 初始化测试库，不能代替迁移验收。worker 使用 threads、并发 2；宿主进程不受 compose 的 CPU / 内存上限约束。报告明确记录 server_os、pool、resource_profile、schema_setup，不能将 Windows 线程结果换算成 Linux prefork 容量。脚本结束后停止自己的子进程，数据库和 Redis 保留；结束整套实验时在仓库根目录执行带这两个 `-f` 参数的 `down`，不加 `-v`。
+
+修复专项回归可加 `--verify-fixes`，在负载前执行确定性的双连接登记竞争、调用方回滚、已有记录只读和长异常测试。专项探针只使用新的合成键，不删除旧数据，也不预先登记统计检测器。用 `--project-name` 指定与 compose 的 `--project-name` 相同的新实验名，可以保留历史基线卷并验证空检测器表下的冷启动。具体命令见修复验收文档。
 
 停止时使用 `docker compose -f deploy/compose.bench.yml down`，默认保留测量数据库。需要全新数据库进行下一组比较时，应先保存报告，再使用不同项目名启动隔离实验；运行器不自动删除数据库或卷。
 
@@ -150,7 +154,7 @@ python -m scripts.concurrency.runner --workload ../benchmarks/workloads/detectio
 
 只在独立 benchmark 项目中执行故障注入，禁止针对演示 / 用户业务容器运行 stop、kill 或清库。当前没有向生产 API 添加 sleep 参数、故障开关或任意任务执行入口。
 
-建议先修 **检测器登记竞争 + 错误终态保存**，然后完成 **请求幂等 + 上传文件隔离**，再加 **原子准入与队列隔离**，随后完善 **outbox + 租约接管**。列表批量加载可以独立优化。每一步先用同一套数据与场景测量，再决定下一项，避免同时更改多项导致无法解释收益。
+第一批 **检测器登记竞争 + 错误终态保存** 已修复，接下来完成 **请求幂等 + 上传文件隔离**，再加 **原子准入与队列隔离**，随后完善 **outbox + 租约接管**。列表批量加载可以独立优化。每一步先用同一套数据与场景测量，再决定下一项，避免同时更改多项导致无法解释收益。此次不自动重跑历史 RUNNING 任务；崩溃接管和业务副作用幂等仍需后续实现。
 
 对比命令（相同场景的实际结果文件）：
 

@@ -15,6 +15,15 @@ from ..db.models import TaskEvent, TaskRun
 from ..db.session import get_session_factory
 
 logger = logging.getLogger(__name__)
+EVENT_REASON_MAX_LENGTH = TaskEvent.__table__.c.reason.type.length
+# MySQL TEXT is limited by bytes. 8192 Unicode characters fit even under utf8mb4.
+ERROR_SUMMARY_MAX_LENGTH = 8192
+
+
+def _bounded_text(value: str | None, limit: int) -> str | None:
+    if value is None or len(value) <= limit:
+        return value
+    return value[:limit - 3] + "..."
 
 
 def transition(
@@ -44,7 +53,7 @@ def transition(
     if output_refs is not None:
         task.output_refs = output_refs
     if error_summary is not None:
-        task.error_summary = error_summary
+        task.error_summary = _bounded_text(error_summary, ERROR_SUMMARY_MAX_LENGTH)
     task.updated_at = now
     db.add(
         TaskEvent(
@@ -52,7 +61,7 @@ def transition(
             attempt=task.attempt_count or 1,
             from_status=from_status,
             to_status=to_status.value,
-            reason=reason,
+            reason=_bounded_text(reason, EVENT_REASON_MAX_LENGTH),
         )
     )
     if commit:
