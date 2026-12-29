@@ -22,11 +22,22 @@
 
 ### 服务拓扑与异常上下文
 
-通过拓扑查看异常节点、调用方向及上下游依赖；选中节点后检查对应时间窗与异常分数。
+以从左到右的依赖布局展示业务链路，服务与数据库使用独立卡片；叠加一次检测运行后，区分正常、异常与未判定节点。
+
+- 搜索服务并按 Enter 定位；支持拖动、缩放、适应画布及自由布局。
+- 点击节点查看异常分数、时间窗及上下游，沿依赖列表继续跳转。
+- 点击连线查看调用方、依赖方与关系类型，关系标签可按需显示。
 
 <p align="center">
-  <img src="docs/images/topology.jpg" width="860" alt="支付故障合成场景：服务依赖拓扑、异常高亮及节点详情" />
+  <img src="docs/images/topology.jpg" width="1000" alt="新版业务拓扑：服务卡片、有向依赖、检测状态与实体列表" />
 </p>
+
+<details>
+<summary>展开查看节点详情与上下游追踪</summary>
+
+![支付服务的检测分数、依赖数据库及上游订单服务](docs/images/topology-detail.jpg)
+
+</details>
 
 ### 数据质量与知识库问答
 
@@ -60,7 +71,7 @@
 | 图流程诊断 | LangGraph 编排证据收集、候选分析与报告生成 | [diagnosis](backend/aiops_platform/modules/diagnosis) |
 | Runbook 检索与问答 | 文档分块、向量检索、上下文组装与来源引用 | [knowledge](backend/aiops_platform/modules/knowledge) / [conversation](backend/aiops_platform/modules/conversation) |
 | 异步任务与追踪 | Celery 执行导入、检测、关联与诊断，统一记录状态和错误 | [tasks](backend/aiops_platform/tasks) |
-| 可视化工作台 | 质量报告、时间序列、拓扑与诊断结果 | [frontend](frontend/src) |
+| 可视化工作台 | 质量报告、时间序列、拓扑与诊断结果；拓扑支持有向依赖布局、状态叠加和上下游追踪 | [frontend](frontend/src) |
 
 根因输出是辅助排查的候选排序，仍需结合现场信息核实。报告保留待确认项，帮助区分已有证据和后续检查。
 
@@ -87,7 +98,7 @@ flowchart LR
 
 | 层次 | 技术 |
 | --- | --- |
-| 前端 | Vue 3、TypeScript、Vite、ECharts |
+| 前端 | Vue 3、TypeScript、Vite、ECharts、Cytoscape.js |
 | API 与任务 | FastAPI、Pydantic、Celery、LangGraph |
 | 持久化与检索 | SQLAlchemy 2、Alembic、MySQL 8、Redis 7、Qdrant |
 | 交付与验证 | Docker Compose、Nginx、pytest、GitHub Actions |
@@ -132,7 +143,7 @@ docker compose --profile seed run --rm seed
 
 ## 验证与边界
 
-[GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建。后端测试使用内存 SQLite 与同步任务模式；真实 MySQL、Redis、Qdrant 和外部模型的联通性需要部署后另行验收。
+[GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建与拓扑布局测试。布局测试覆盖分支、环路、自环、孤立节点及 API 返回顺序变化。后端测试使用内存 SQLite 与同步任务模式；真实 MySQL、Redis、Qdrant 和外部模型的联通性需要部署后另行验收。
 
 ~~~powershell
 # 已安装后端依赖的 Python 环境
@@ -142,6 +153,7 @@ python -m pytest -q
 # 另一个终端，从仓库根目录执行
 Set-Location frontend
 npm ci
+npm test
 npm run build
 ~~~
 

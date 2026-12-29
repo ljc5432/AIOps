@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import cytoscape from 'cytoscape'
-import BaseChart from '../components/BaseChart.vue'
-import type { EChartsOption } from '../utils/chartTheme'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import TopologyCanvas from '../components/topology/TopologyCanvas.vue'
+import TopologyIcon from '../components/topology/TopologyIcon.vue'
 import { authHeaders, http } from '../api/client'
 import {
   buildGraph,
@@ -36,9 +35,12 @@ const selectedRunId = ref('')
 
 const graph = ref<GraphSnapshot | null>(null)
 const graphNotFound = ref(false)
-const graphLoading = ref(false)
+const graphLoading = ref(true)
 const graphError = ref('')
-const cyError = ref('')
+const runError = ref('')
+const runLoading = ref(false)
+const query = ref('')
+const canvas = ref<InstanceType<typeof TopologyCanvas> | null>(null)
 
 const building = ref(false)
 const buildStatus = ref('')
@@ -67,11 +69,7 @@ interface SelectedEdge {
 const selectedNode = ref<SelectedNode | null>(null)
 const selectedEdge = ref<SelectedEdge | null>(null)
 
-const cyContainer = ref<HTMLDivElement | null>(null)
-let cy: cytoscape.Core | null = null
 let pollTimer: number | null = null
-let pulseTimer: number | null = null
-let pulseReset: number | null = null
 let graphToken = 0
 let runToken = 0
 
@@ -82,52 +80,10 @@ function stopPolling() {
   }
 }
 
-/** 异常节点红移脉冲：周期放大/回缩外发光边框。 */
-function stopPulse() {
-  if (pulseReset !== null) {
-    clearTimeout(pulseReset)
-    pulseReset = null
-  }
-  if (pulseTimer !== null) {
-    clearInterval(pulseTimer)
-    pulseTimer = null
-  }
-}
-
-function startPulse() {
-  pulseTimer = window.setInterval(() => {
-    if (!cy) return
-    const nodes = cy.nodes('.anomaly')
-    if (!nodes.length) return
-    nodes.animate(
-      { style: { 'border-width': 13, 'border-opacity': 0.45 } },
-      { duration: 850 },
-    )
-    pulseReset = window.setTimeout(() => {
-      pulseReset = null
-      if (!cy) return
-      nodes.animate({ style: { 'border-width': 5, 'border-opacity': 1 } }, { duration: 850 })
-    }, 850)
-  }, 1900)
-}
-
-function destroyCy() {
-  stopPulse()
-  if (cy) {
-    try {
-      cy.destroy()
-    } catch {
-      /* 销毁失败不影响页面 */
-    }
-    cy = null
-  }
-}
-
 onUnmounted(() => {
   ++graphToken
   ++runToken
   stopPolling()
-  destroyCy()
 })
 
 const filteredRuns = computed(() =>
@@ -177,11 +133,11 @@ async function fetchGraph(
 }
 
 /**
- * 拉取实体映射，把内部 entity_id 映射为可读的 external_entity_id。
- * 不依赖尚未合入的 api/datasets.getEntities，避免与并行任务冲突；失败时回退为 entity_id。
+ * 快照可能只标注 ENTITY；用同一数据集的实体映射补充名称和实际类型。
  */
-async function loadEntityLabels(id: string): Promise<Map<string, string>> {
+async function loadEntityLabels(id: string) {
   const map = new Map<string, string>()
+  const types = new Map<string, string>()
   try {
     const res = await http<{ total: number; items: EntityMappingItem[] }>(
       `/api/datasets/${id}/entities`,
@@ -190,11 +146,12 @@ async function loadEntityLabels(id: string): Promise<Map<string, string>> {
       if (it.entity_id && it.external_entity_id) {
         map.set(it.entity_id, it.external_entity_id)
       }
+      if (it.entity_id && it.entity_type) types.set(it.entity_id, it.entity_type)
     }
   } catch {
     /* 实体映射不可用时回退为 entity_id */
   }
-  return map
+  return { labels: map, types }
 }
 
 function nodeLabel(eid: string | null): string {
@@ -202,91 +159,9 @@ function nodeLabel(eid: string | null): string {
   return entityLabels.value.get(eid) ?? eid
 }
 
-function buildElements(): cytoscape.ElementDefinition[] {
-  const g = graph.value
-  const elements: cytoscape.ElementDefinition[] = []
-  if (!g) return elements
-  const idSet = new Set<string>()
-  g.nodes.forEach((n, i) => {
-    const id = n.entity_id || `node_${i}`
-    idSet.add(id)
-    elements.push({
-      data: { id, label: nodeLabel(n.entity_id), node_type: n.node_type || '' },
-    })
-  })
-  g.edges.forEach((e, i) => {
-    const src = e.source_node_id
-    const tgt = e.target_node_id
-    if (!src || !tgt || !idSet.has(src) || !idSet.has(tgt)) return
-    elements.push({
-      data: { id: `edge_${i}`, source: src, target: tgt, label: e.edge_type || '', relation_id: e.relation_id || '' },
-    })
-  })
-  return elements
-}
-
-function applyHighlight() {
-  if (!cy) return
-  stopPulse()
-  cy.nodes('.anomaly').stop(true, false).removeStyle('border-width border-opacity')
-  cy.nodes().forEach((node) => {
-    const id = node.id()
-    node.toggleClass('anomaly', anomalousIds.value.has(id))
-    node.toggleClass('unassessed', !detectionResults.value.has(id))
-  })
-  if (anomalousIds.value.size) startPulse()
-}
-
-function bindCyEvents() {
-  if (!cy) return
-  cy.on('tap', 'node', (evt) => {
-    const id = evt.target.id()
-    selectedEdge.value = null
-    selectedNode.value =
-      graph.value?.nodes.find((n) => n.entity_id === id) ?? {
-        entity_id: id,
-        node_type: (evt.target.data('node_type') as string | null) ?? null,
-      }
-    applySelection()
-  })
-  cy.on('tap', 'edge', (evt) => {
-    const d = evt.target.data() as {
-      source?: string
-      target?: string
-      label?: string
-      relation_id?: string
-    }
-    selectedNode.value = null
-    selectedEdge.value = {
-      cyId: evt.target.id(),
-      source: d.source ?? null,
-      target: d.target ?? null,
-      edge_type: d.label ?? null,
-      relation_id: d.relation_id ?? null,
-    }
-    applySelection()
-  })
-  cy.on('tap', (evt) => {
-    if (evt.target === cy) clearSelection()
-  })
-}
-
-function applySelection() {
-  if (!cy) return
-  cy.elements().removeClass('selected')
-  if (selectedNode.value?.entity_id) {
-    const n = cy.getElementById(selectedNode.value.entity_id)
-    if (n.length) n.addClass('selected')
-  } else if (selectedEdge.value?.cyId) {
-    const e = cy.getElementById(selectedEdge.value.cyId)
-    if (e.length) e.addClass('selected')
-  }
-}
-
 function clearSelection() {
   selectedNode.value = null
   selectedEdge.value = null
-  applySelection()
 }
 
 const nodeDetail = computed(() => {
@@ -297,6 +172,7 @@ const nodeDetail = computed(() => {
   const edges = graph.value?.edges ?? []
   return {
     label: nodeLabel(eid),
+    state: nodeState(eid || ''),
     entity_id: eid,
     node_type: n.node_type,
     isAnomaly: !!eid && anomalousIds.value.has(eid),
@@ -311,10 +187,10 @@ const nodeDetail = computed(() => {
       : null,
     outEdges: edges
       .filter((e) => e.source_node_id === eid)
-      .map((e) => ({ target: nodeLabel(e.target_node_id), edge_type: e.edge_type })),
+      .map((e) => ({ id: e.target_node_id, target: nodeLabel(e.target_node_id), edge_type: e.edge_type })),
     inEdges: edges
       .filter((e) => e.target_node_id === eid)
-      .map((e) => ({ source: nodeLabel(e.source_node_id), edge_type: e.edge_type })),
+      .map((e) => ({ id: e.source_node_id, source: nodeLabel(e.source_node_id), edge_type: e.edge_type })),
   }
 })
 
@@ -326,152 +202,9 @@ const edgeDetail = computed(() => {
     source: nodeLabel(e.source),
     target: nodeLabel(e.target),
     relation_id: e.relation_id,
+    sourceId: e.source, targetId: e.target,
   }
 })
-
-/** 拓扑节点状态构成（星图右侧环图）。 */
-const nodeStatusCounts = computed(() => {
-  const total = graph.value?.nodes.length ?? 0
-  const anomaly = anomalousIds.value.size
-  const assessed = detectionResults.value.size
-  return [
-    { name: '异常节点', value: anomaly, itemStyle: { color: '#fb7185' } },
-    { name: '正常节点', value: assessed - anomaly, itemStyle: { color: '#22d3ee' } },
-    { name: '未判定', value: total - assessed, itemStyle: { color: '#94a3b8' } },
-  ].filter((d) => d.value > 0)
-})
-
-const statusOption = computed<EChartsOption>(() => ({
-  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
-  series: [
-    {
-      type: 'pie',
-      radius: ['54%', '76%'],
-      center: ['50%', '42%'],
-      label: { show: false },
-      itemStyle: { borderColor: '#070b16', borderWidth: 2 },
-      data: nodeStatusCounts.value,
-    },
-  ],
-}))
-
-async function renderCytoscape(token: number) {
-  // loadGraph 已先将 graphLoading 置 false，图面板（含 .cy-canvas）此时已挂载；
-  // 再 nextTick 确保模板 ref 绑定完成后创建 cytoscape 实例。
-  await nextTick()
-  if (token !== graphToken) return
-  destroyCy()
-  cyError.value = ''
-  const el = cyContainer.value
-  if (!el || !graph.value) return
-  try {
-    cy = cytoscape({
-      container: el,
-      elements: buildElements(),
-      wheelSensitivity: 0.2,
-      style: [
-        {
-          selector: 'node',
-          style: {
-            'background-color': '#0e7490',
-            'background-opacity': 0.9,
-            label: 'data(label)',
-            color: '#c7d3e6',
-            'text-valign': 'bottom',
-            'text-halign': 'center',
-            'text-margin-y': 8,
-            'font-size': '12px',
-            'text-wrap': 'wrap',
-            'text-max-width': '160px',
-            'border-width': 2,
-            'border-color': '#22d3ee',
-            'border-opacity': 0.9,
-            width: 54,
-            height: 54,
-            'outline-width': 10,
-            'outline-color': '#22d3ee',
-            'outline-opacity': 0.22,
-            'z-index': 1,
-          },
-        },
-        {
-          selector: 'node.unassessed',
-          style: {
-            'background-color': '#64748b',
-            'border-color': '#94a3b8',
-            'outline-color': '#94a3b8',
-          },
-        },
-        {
-          selector: 'node.anomaly',
-          style: {
-            'background-color': '#fb7185',
-            'border-color': '#fecdd3',
-            'border-width': 5,
-            'border-opacity': 1,
-            color: '#ffe4e6',
-            'outline-width': 16,
-            'outline-color': '#fb7185',
-            'outline-opacity': 0.4,
-          },
-        },
-        {
-          selector: 'node.selected',
-          style: {
-            'border-color': '#fbbf24',
-            'border-width': 6,
-            'outline-width': 6,
-            'outline-color': '#fbbf24',
-            'outline-opacity': 0.6,
-            'z-index': 10,
-          },
-        },
-        {
-          selector: 'edge',
-          style: {
-            width: 1.5,
-            'line-color': '#33507a',
-            'line-opacity': 0.85,
-            'target-arrow-shape': 'triangle',
-            'target-arrow-color': '#33507a',
-            'curve-style': 'bezier',
-            label: 'data(label)',
-            'font-size': '10px',
-            color: '#7b8aa5',
-            'text-background-color': '#05070f',
-            'text-background-opacity': 0.85,
-            'text-background-padding': '2px',
-            'z-index': 1,
-          },
-        },
-        {
-          selector: 'edge.selected',
-          style: {
-            width: 3,
-            'line-color': '#fbbf24',
-            'target-arrow-color': '#fbbf24',
-            'z-index': 10,
-          },
-        },
-      ],
-      layout: {
-        name: 'cose',
-        animate: false,
-        padding: 36,
-        nodeRepulsion: 12000,
-        idealEdgeLength: 120,
-        componentSpacing: 100,
-      },
-    })
-    applyHighlight()
-    bindCyEvents()
-    applySelection()
-  } catch (e) {
-    cyError.value = (e as Error).message || 'Cytoscape 渲染失败'
-    destroyCy()
-  }
-}
 
 async function loadGraph() {
   const token = ++graphToken
@@ -483,11 +216,12 @@ async function loadGraph() {
   graphLoading.value = !!id
   graphNotFound.value = false
   graphError.value = ''
-  cyError.value = ''
+  runError.value = ''
+  runLoading.value = false
+  query.value = ''
   detectionResults.value = new Map()
   selectedRunId.value = ''
   clearSelection()
-  destroyCy()
   graph.value = null
   if (!id) return
   try {
@@ -497,12 +231,18 @@ async function loadGraph() {
       graphNotFound.value = true
       return
     }
-    const labels = await loadEntityLabels(id)
+    const mapping = await loadEntityLabels(id)
     if (token !== graphToken) return
-    entityLabels.value = labels
-    graph.value = res.data
-    graphLoading.value = false // 先结束加载态，使 v-else-if="graph" 图面板（含 .cy-canvas）挂载，再渲染画布
-    await renderCytoscape(token)
+    entityLabels.value = mapping.labels
+    graph.value = {
+      ...res.data,
+      nodes: res.data.nodes.map(node => ({
+        ...node,
+        node_type: (!node.node_type || node.node_type === 'ENTITY') && node.entity_id
+          ? mapping.types.get(node.entity_id) || node.node_type : node.node_type,
+      })),
+    }
+    graphLoading.value = false
   } catch (e) {
     if (token === graphToken) graphError.value = (e as Error).message
   } finally {
@@ -569,9 +309,9 @@ async function onSelectRun(runId: string) {
   const token = ++runToken
   const snapshot = graph.value
   selectedRunId.value = runId
-  graphError.value = ''
+  runError.value = ''
+  runLoading.value = !!runId && !!snapshot
   detectionResults.value = new Map()
-  applyHighlight()
   if (!runId || !snapshot) return
   try {
     const res = await getRunResults(runId)
@@ -589,10 +329,11 @@ async function onSelectRun(runId: string) {
       byNode.set(r.subject_id, r)
     }
     detectionResults.value = byNode
-    applyHighlight()
   } catch (e) {
     if (token !== runToken || snapshot !== graph.value) return
-    graphError.value = (e as Error).message
+    runError.value = (e as Error).message
+  } finally {
+    if (token === runToken) runLoading.value = false
   }
 }
 
@@ -601,172 +342,83 @@ onMounted(async () => {
   await Promise.all([loadDatasets(), loadDetectionRuns()])
   if (token === graphToken && selectedDatasetId.value) {
     await loadGraph()
-  }
+  } else if (token === graphToken) graphLoading.value = false
 })
+
+const nodeEntries = computed(() => (graph.value?.nodes || []).map((node, index) => {
+  const id = node.entity_id || `node_${index}`
+  return { ...node, id, label: nodeLabel(id), state: nodeState(id) }
+}).sort((a, b) => a.label.localeCompare(b.label)))
+const matchingEntries = computed(() => nodeEntries.value.filter(node => node.label.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())))
+const counts = computed(() => {
+  const anomaly = nodeEntries.value.filter(node => node.state.key === 'anomaly').length
+  const normal = nodeEntries.value.filter(node => node.state.key === 'normal').length
+  return { anomaly, normal, unassessed: nodeEntries.value.length - anomaly - normal, total: nodeEntries.value.length }
+})
+function typeLabel(type: string | null) {
+  return ({ SERVICE: '应用服务', DATABASE: '数据库', HOST: '主机', CONTAINER: '容器' } as Record<string, string>)[type?.toUpperCase() || ''] || type || '未知类型'
+}
+function relationLabel(type: string | null) {
+  return ({ CALLS: '服务调用', USES_DATABASE: '数据库依赖', DEPENDS_ON: '依赖' } as Record<string, string>)[type || ''] || type || '未标注关系'
+}
+function nodeState(id: string) {
+  const label = detectionResults.value.get(id)?.predicted_label
+  return label === 'ANOMALOUS' ? { key: 'anomaly', label: '异常' } : label === 'NORMAL' ? { key: 'normal', label: '正常' } : { key: 'unassessed', label: '未判定' }
+}
+function score(value: number | null | undefined) { return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(4) : '—' }
+function selectNode(id: string) { selectedNode.value = graph.value?.nodes.find(n => n.entity_id === id) || { entity_id: id, node_type: null }; selectedEdge.value = null }
+function inspectNode(id: string) { selectNode(id); canvas.value?.focusNode(id) }
+function selectEdge(index: number) {
+  const edge = graph.value?.edges[index]
+  if (!edge) return
+  selectedNode.value = null
+  selectedEdge.value = { cyId: `edge_${index}`, source: edge.source_node_id, target: edge.target_node_id, edge_type: edge.edge_type, relation_id: edge.relation_id }
+}
 </script>
 
 <template>
-  <section>
-    <h2 class="page-title">业务拓扑</h2>
-    <p class="page-sub">
-      基于数据集的服务依赖关系渲染拓扑图；节点显示实体可读名称，边显示关系类型。可选关联一次异常检测运行，将异常实体高亮显示。
-    </p>
-
-    <div class="panel">
-      <div class="row">
-        <label>
-          数据集
-          <select :value="selectedDatasetId" @change="onDatasetChange(($event.target as HTMLSelectElement).value)">
-            <option value="">（请选择）</option>
-            <option v-for="d in datasets" :key="d.dataset_version_id" :value="d.dataset_version_id">
-              {{ d.dataset_name }} · {{ shortId(d.dataset_version_id) }}
-            </option>
-          </select>
-        </label>
-        <label v-if="graph">
-          检测运行（异常高亮）
-          <select :value="selectedRunId" @change="onSelectRun(($event.target as HTMLSelectElement).value)">
-            <option value="">（不高亮）</option>
-            <option v-for="r in filteredRuns" :key="r.detection_run_id" :value="r.detection_run_id">
-              {{ shortId(r.detection_run_id) }} · {{ r.detector_key || 'detector' }}
-            </option>
-          </select>
-        </label>
-        <span v-if="buildStatus" class="muted">{{ buildStatus }}</span>
-      </div>
-      <p v-if="graphError" class="err">{{ graphError }}</p>
+  <section class="topology-page" @keydown.esc="clearSelection">
+    <header class="topology-heading"><div><p class="page-eyebrow"><TopologyIcon name="graph" :size="14" />SERVICE TOPOLOGY</p><h2>业务拓扑</h2><p class="heading-description">看清服务依赖，沿调用关系定位异常线索。</p></div><div v-if="graph" class="snapshot-indicator"><span></span>拓扑快照已载入</div></header>
+    <div class="topology-context">
+      <label><span>数据集</span><select :value="selectedDatasetId" aria-label="拓扑数据集" @change="onDatasetChange(($event.target as HTMLSelectElement).value)"><option value="">选择数据集</option><option v-for="dataset in datasets" :key="dataset.dataset_version_id" :value="dataset.dataset_version_id">{{ dataset.dataset_name }}{{ dataset.version ? ` · ${dataset.version}` : '' }}</option></select></label>
+      <label><span>叠加检测结果</span><select :value="selectedRunId" :disabled="!graph" aria-label="叠加检测结果" @change="onSelectRun(($event.target as HTMLSelectElement).value)"><option value="">不叠加 · 全部未判定</option><option v-for="run in filteredRuns" :key="run.detection_run_id" :value="run.detection_run_id">{{ run.detector_key || '检测运行' }} · {{ shortId(run.detection_run_id) }}</option></select></label>
+      <div class="context-note"><TopologyIcon name="info" :size="15" /><span>{{ runLoading ? '正在读取检测结果…' : selectedRunId && !runError ? '任一时间窗异常，节点即标记为异常' : '选择检测运行后显示节点状态' }}</span></div>
     </div>
-
-    <div v-if="graphLoading" class="panel"><p class="muted">加载拓扑中…</p></div>
-
-    <div v-else-if="graphNotFound" class="panel">
-      <h3>暂无图快照</h3>
-      <p class="muted">该数据集尚未构建服务拓扑图，点击下方按钮触发构建，完成后将自动刷新出图。</p>
-      <div class="row">
-        <button @click="onBuildGraph" :disabled="building">{{ building ? '构建中…' : '触发图构建' }}</button>
-        <span v-if="buildStatus" class="muted">{{ buildStatus }}</span>
-      </div>
-    </div>
-
-    <div v-else-if="graph" class="panel">
-      <div class="panel-head">
-        <h3>拓扑画布</h3>
-        <span class="muted">
-          节点 {{ graph.node_count }} / 边 {{ graph.edge_count }}
-          <span v-if="anomalousIds.size" class="badge badge-red">异常 {{ anomalousIds.size }}</span>
-        </span>
-      </div>
-      <div class="topo-wrap">
-        <div class="topo-main">
-          <div v-if="cyError" class="panel err-panel">
-            <p class="err">拓扑图渲染失败：{{ cyError }}</p>
-            <p class="muted">请检查 cytoscape 依赖是否正确安装，或刷新页面重试。页面其余功能不受影响。</p>
-          </div>
-          <div v-else ref="cyContainer" class="cy-canvas"></div>
-        </div>
-        <div class="topo-side">
-          <h4>节点状态构成</h4>
-          <BaseChart v-if="nodeStatusCounts.length" :option="statusOption" :height="200" />
-          <div v-else class="chart-empty">暂无节点</div>
-          <div class="legend">
-            <span class="legend-item"><i class="dot dot-unassessed"></i>未判定</span>
-            <span class="legend-item"><i class="dot dot-normal"></i>正常节点</span>
-            <span class="legend-item"><i class="dot dot-anomaly"></i>异常节点（红移脉冲）</span>
-            <span class="legend-item"><i class="dot dot-selected"></i>选中节点/边（金框）</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="detail-panel">
+    <div v-if="graphError || runError" class="topology-error" role="alert"><TopologyIcon name="info" /><span>{{ graphError || runError }}</span><button v-if="graphError && selectedDatasetId" type="button" @click="loadGraph">重新加载</button></div>
+    <div v-if="graphLoading" class="topology-placeholder" role="status"><span class="loading-line"></span><h3>正在读取服务拓扑</h3><p>加载节点、依赖关系与实体名称…</p></div>
+    <div v-else-if="graphNotFound" class="topology-placeholder"><TopologyIcon name="graph" :size="34" /><h3>这个数据集还没有拓扑快照</h3><p>根据已导入的数据构建节点与依赖关系，完成后会自动显示。</p><button class="primary-action" type="button" :disabled="building" @click="onBuildGraph">{{ building ? '构建中…' : '构建服务拓扑' }}</button><p v-if="buildStatus" role="status">{{ buildStatus }}</p></div>
+    <div v-else-if="graph" class="topology-workspace">
+      <div class="canvas-column"><div class="workspace-heading"><h3>服务依赖图</h3><div><span><b>{{ graph.nodes.length }}</b> 个实体</span><i></i><span><b>{{ graph.edges.length }}</b> 条依赖</span></div></div><TopologyCanvas ref="canvas" v-model:query="query" :graph="graph" :labels="entityLabels" :results="detectionResults" :selected-node="selectedNode?.entity_id || null" :selected-edge="selectedEdge ? Number(selectedEdge.cyId.slice(5)) : null" @select-node="selectNode" @select-edge="selectEdge" @clear-selection="clearSelection" /></div>
+      <aside class="topology-inspector" aria-label="拓扑详情">
         <template v-if="nodeDetail">
-          <div class="detail-head">
-            <h4>节点详情</h4>
-            <span v-if="!nodeDetail.detection" class="badge">未判定</span>
-            <span v-else :class="['badge', nodeDetail.isAnomaly ? 'badge-red' : 'badge-green']">
-              {{ nodeDetail.isAnomaly ? '异常' : '正常' }}
-            </span>
-          </div>
-          <div class="kv"><span class="k">名称</span><span>{{ nodeDetail.label }}</span></div>
-          <div class="kv"><span class="k">节点类型</span><span>{{ nodeDetail.node_type || '—' }}</span></div>
-          <div class="kv"><span class="k">内部 ID</span><span class="mono">{{ nodeDetail.entity_id || '—' }}</span></div>
-          <template v-if="nodeDetail.detection">
-            <p class="muted">任一时间窗异常即标为异常。下方显示该标签下异常分数最高的时间窗。</p>
-            <div class="kv"><span class="k">预测标签</span><span>{{ nodeDetail.detection.predicted_label || '—' }}</span></div>
-            <div class="kv"><span class="k">原始分数</span><span>{{ nodeDetail.detection.raw_score ?? '—' }}</span></div>
-            <div class="kv"><span class="k">异常分数</span><span>{{ nodeDetail.detection.anomaly_score ?? '—' }}</span></div>
-            <div class="kv">
-              <span class="k">时间窗</span>
-              <span class="mono">{{ nodeDetail.detection.start_time }} ~ {{ nodeDetail.detection.end_time }}</span>
-            </div>
-          </template>
-          <template v-if="nodeDetail.outEdges.length">
-            <h5 class="detail-sub">调用（出边）</h5>
-            <table class="tbl">
-              <thead>
-                <tr><th>目标节点</th><th>关系类型</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(e, i) in nodeDetail.outEdges" :key="'out' + i">
-                  <td>{{ e.target }}</td>
-                  <td>{{ e.edge_type || '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </template>
-          <template v-if="nodeDetail.inEdges.length">
-            <h5 class="detail-sub">被调用（入边）</h5>
-            <table class="tbl">
-              <thead>
-                <tr><th>来源节点</th><th>关系类型</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(e, i) in nodeDetail.inEdges" :key="'in' + i">
-                  <td>{{ e.source }}</td>
-                  <td>{{ e.edge_type || '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </template>
+          <header class="inspector-heading"><span>实体详情</span><button type="button" aria-label="关闭节点详情" @click="clearSelection"><TopologyIcon name="close" :size="16" /></button></header>
+          <div class="entity-overview"><div :class="['entity-icon', nodeDetail.state.key]"><TopologyIcon :name="nodeDetail.node_type === 'DATABASE' ? 'database' : 'service'" :size="23" /></div><h3>{{ nodeDetail.label }}</h3><p>{{ typeLabel(nodeDetail.node_type) }}<span :class="['node-state', nodeDetail.state.key]"><i></i>{{ nodeDetail.state.label }}</span></p></div>
+          <div v-if="nodeDetail.detection" class="assessment-card"><span>最高分时间窗</span><strong>{{ score(nodeDetail.detection.anomaly_score) }}<small>异常分数</small></strong><p>原始分数 <b>{{ score(nodeDetail.detection.raw_score) }}</b></p></div>
+          <p v-else class="inspector-note">{{ runLoading ? '正在读取节点检测状态。' : selectedRunId ? '本次检测没有该节点的有效判定结果。' : '尚未叠加检测结果，该节点为未判定状态。' }}</p>
+          <div class="dependency-section"><h4>依赖的实体 <span>{{ nodeDetail.outEdges.length }}</span></h4><div v-if="!nodeDetail.outEdges.length" class="empty-dependency">没有出向依赖</div><button v-for="(edge, i) in nodeDetail.outEdges" :key="`out-${i}`" class="dependency-item" type="button" :disabled="!edge.id" @click="inspectNode(edge.id!)"><TopologyIcon name="arrow" :size="14" /><span><strong>{{ edge.target }}</strong><small>{{ relationLabel(edge.edge_type) }}</small></span><span class="dependency-jump">↗</span></button></div>
+          <div class="dependency-section"><h4>被哪些实体依赖 <span>{{ nodeDetail.inEdges.length }}</span></h4><div v-if="!nodeDetail.inEdges.length" class="empty-dependency">没有入向依赖</div><button v-for="(edge, i) in nodeDetail.inEdges" :key="`in-${i}`" class="dependency-item" type="button" :disabled="!edge.id" @click="inspectNode(edge.id!)"><TopologyIcon name="arrow" :size="14" /><span><strong>{{ edge.source }}</strong><small>{{ relationLabel(edge.edge_type) }}</small></span><span class="dependency-jump">↗</span></button></div>
+          <details class="technical-details"><summary>查看标识与时间窗</summary><dl><dt>实体 ID</dt><dd>{{ nodeDetail.entity_id }}</dd><dt>节点类型</dt><dd>{{ nodeDetail.node_type || '—' }}</dd><template v-if="nodeDetail.detection"><dt>预测标签</dt><dd>{{ nodeDetail.detection.predicted_label }}</dd><dt>时间窗起点</dt><dd>{{ nodeDetail.detection.start_time }}</dd><dt>时间窗终点</dt><dd>{{ nodeDetail.detection.end_time }}</dd></template></dl></details>
+          <button class="back-to-list" type="button" @click="clearSelection">返回实体列表 <TopologyIcon name="arrow" :size="14" /></button>
         </template>
         <template v-else-if="edgeDetail">
-          <div class="detail-head"><h4>边详情</h4></div>
-          <div class="kv"><span class="k">关系类型</span><span>{{ edgeDetail.edge_type || '—' }}</span></div>
-          <div class="kv"><span class="k">源节点</span><span>{{ edgeDetail.source }}</span></div>
-          <div class="kv"><span class="k">目标节点</span><span>{{ edgeDetail.target }}</span></div>
-          <div v-if="edgeDetail.relation_id" class="kv">
-            <span class="k">关系 ID</span><span class="mono">{{ edgeDetail.relation_id }}</span>
-          </div>
+          <header class="inspector-heading"><span>依赖详情</span><button type="button" aria-label="关闭依赖详情" @click="clearSelection"><TopologyIcon name="close" :size="16" /></button></header>
+          <div class="edge-overview"><span class="entity-icon"><TopologyIcon name="link" :size="23" /></span><h3>{{ relationLabel(edgeDetail.edge_type) }}</h3><p>{{ edgeDetail.edge_type || '未标注类型' }}</p></div>
+          <div class="relation-endpoints"><span>调用方</span><button type="button" :disabled="!edgeDetail.sourceId" @click="inspectNode(edgeDetail.sourceId!)">{{ edgeDetail.source }}</button><TopologyIcon name="arrow" /><span>依赖方</span><button type="button" :disabled="!edgeDetail.targetId" @click="inspectNode(edgeDetail.targetId!)">{{ edgeDetail.target }}</button></div>
+          <details class="technical-details"><summary>查看关系标识</summary><dl><dt>关系 ID</dt><dd>{{ edgeDetail.relation_id || '—' }}</dd></dl></details>
+          <button class="back-to-list" type="button" @click="clearSelection">返回实体列表 <TopologyIcon name="arrow" :size="14" /></button>
         </template>
-        <p v-else class="muted">点击画布中的节点或边查看详情；点击空白处取消选择。</p>
-      </div>
+        <template v-else>
+          <header class="inspector-heading"><span>拓扑概况</span><TopologyIcon name="graph" :size="16" /></header>
+          <div class="status-overview"><span>节点检测状态</span><strong>{{ counts.total }}<small>个实体</small></strong><div v-if="counts.total" class="status-distribution" role="img" :aria-label="`正常 ${counts.normal}，异常 ${counts.anomaly}，未判定 ${counts.unassessed}`"><i class="normal" :style="{ flexGrow: counts.normal }"></i><i class="anomaly" :style="{ flexGrow: counts.anomaly }"></i><i class="unassessed" :style="{ flexGrow: counts.unassessed }"></i></div><div class="status-counts"><span><i class="state-dot normal"></i>正常<b>{{ counts.normal }}</b></span><span><i class="state-dot anomaly"></i>异常<b>{{ counts.anomaly }}</b></span><span><i class="state-dot unassessed"></i>未判定<b>{{ counts.unassessed }}</b></span></div></div>
+          <div class="entity-list-heading"><h4>{{ query.trim() ? '匹配实体' : '全部实体' }}</h4><span>{{ matchingEntries.length }}</span></div>
+          <div class="entity-list"><button v-for="node in matchingEntries" :key="node.id" class="entity-list-item" type="button" :title="node.label" @click="inspectNode(node.id)"><TopologyIcon :name="node.node_type === 'DATABASE' ? 'database' : 'service'" :size="17" /><span>{{ node.label }}</span><i :class="['state-dot', node.state.key]" :aria-label="node.state.label"></i></button><p v-if="!matchingEntries.length" class="empty-dependency">没有匹配的实体</p></div>
+          <p class="inspector-note">点击节点或依赖线查看详情。异常仅表示检测结果，不代表根因结论。</p>
+          <details class="technical-details snapshot-details"><summary>快照信息</summary><dl><dt>快照 ID</dt><dd>{{ graph.graph_snapshot_id }}</dd><dt>创建时间</dt><dd>{{ graph.created_at }}</dd></dl></details>
+        </template>
+      </aside>
     </div>
-
-    <div v-else-if="!selectedDatasetId" class="panel">
-      <p class="muted">请选择一个数据集以查看业务拓扑。</p>
-    </div>
+    <div v-else-if="!selectedDatasetId && !graphError" class="topology-placeholder"><TopologyIcon name="graph" :size="34" /><h3>选择一个数据集开始</h3><p>拓扑会显示其中的实体及有向依赖关系。</p></div>
   </section>
 </template>
 
-<style scoped>
-.page-title { margin: 0 0 4px; font-size: 22px; font-weight: 700; color: #111827; }
-.page-sub { margin: 0 0 18px; font-size: 13px; color: #6b7280; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.panel-head h3 { margin: 0; border-left: 3px solid #2563eb; padding-left: 10px; }
-.cy-canvas { height: 520px; width: 100%; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafbfc; }
-.topo-wrap { display: flex; gap: 16px; align-items: stretch; }
-.topo-main { flex: 1; min-width: 0; }
-.topo-side { width: 250px; flex-shrink: 0; padding-left: 16px; border-left: 1px dashed rgba(148, 163, 184, 0.16); }
-.topo-side h4 { margin: 0 0 4px; font-size: 14px; color: #c7d3e6; }
-.legend { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; color: #374151; flex-wrap: wrap; }
-.topo-side .legend { flex-direction: column; gap: 8px; }
-.legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #67e8f9; background: #0e7490; }
-.dot-unassessed { background: #64748b; border-color: #94a3b8; }
-.dot-anomaly { background: #fb7185; border-color: #fecdd3; border-width: 3px; }
-.dot-selected { background: #fbbf24; border-color: #fde68a; border-width: 3px; }
-.err-panel { background: #fef2f2; border-color: #fecaca; }
-.detail-panel { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e5e7eb; }
-.detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.detail-head h4 { margin: 0; font-size: 15px; color: #111827; }
-.detail-sub { margin: 12px 0 2px; font-size: 13px; color: #374151; }
-</style>
+<style scoped src="../topology.css"></style>

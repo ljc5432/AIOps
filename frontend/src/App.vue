@@ -6,7 +6,8 @@ import { navigationIssue } from './router'
 
 const route = useRoute()
 const router = useRouter()
-const isWide = computed(() => route.name === 'overview')
+const isWide = computed(() => route.name === 'overview' || route.name === 'topology')
+const isTopology = computed(() => route.name === 'topology')
 const isLogin = computed(() => route.name === 'login')
 const username = ref(localStorage.getItem('aiops_username') || '')
 
@@ -22,7 +23,7 @@ function logout() {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ 'topology-mode': isTopology }">
     <main v-if="navigationIssue" class="content connection" role="alert">
       <div class="panel">
         <h2>暂时无法打开页面</h2>
@@ -62,6 +63,16 @@ function logout() {
 </template>
 
 <style scoped>
+.topology-mode { min-height: 100vh; background: #0b1220; }
+.topology-mode .nav { background: #101827; border-color: #27354b; backdrop-filter: none; }
+.topology-mode .nav h1 { text-shadow: none; }
+.topology-mode .nav a { text-shadow: none; color: #8fa2bf; }
+.topology-mode .nav a.router-link-active { color: #92c4ee; border-color: #82b3dc; }
+.topology-mode .nav a:hover { color: #b8d8f6; }
+@media (max-width: 680px) {
+  .topology-mode .nav { position: static; flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .topology-mode .nav nav { width: 100%; gap: 9px 15px; }
+}
 .connection {
   max-width: 620px;
   margin: 12vh auto 0;

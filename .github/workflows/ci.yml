@@ -46,3 +46,6 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+      - name: Verify topology layout
+        working-directory: frontend
+        run: npm test
