@@ -1,87 +1,160 @@
+<div align="center">
+
 # AIOps 智能故障诊断平台
 
-基于 FastAPI + Vue 3 的智能故障诊断平台：从指标/日志数据导入，到异常检测、异常关联（根因定位）、智能诊断（知识库 + LLM 推理报告）的端到端 AIOps 工作台。
+**从异常信号到诊断证据，一站式分析服务故障。**
 
-## 模块地图
+指标与日志处理 · 异常检测 · 服务拓扑 · 根因候选排序 · Runbook RAG
 
-| 模块 | 说明 | 主要位置 |
-|------|------|----------|
-| M1 数据处理 | 数据集导入、指标标准化、拓扑构建 | `backend/aiops_platform/modules/datasets/` |
-| M2 异常检测 | 统计阈值检测，输出异常事件与预测标签 | `backend/aiops_platform/modules/detection/` |
-| M3 服务拓扑 | 服务调用图与可达性 | `backend/aiops_platform/modules/graph/` |
-| M4 异常关联 | 异常事件关联、根因候选排序 | `backend/aiops_platform/modules/correlation/` |
-| M5 知识库 | runbook 语料向量化检索（Qdrant） | `backend/aiops_platform/modules/knowledge/` |
-| M6 智能诊断 | LangGraph 诊断图，产出结构化报告 | `backend/aiops_platform/modules/diagnosis/` |
-| M7 后端服务 | FastAPI 应用 + 任务编排（Celery） | `backend/aiops_platform/` |
-| M8 前端工作台 | 健康 / 任务 / 数据 / 数据处理 / 检测 / 结果分析 / 关联 / 拓扑 / 知识库 / 诊断 / 智能对话 页面 | `frontend/` |
+[![CI](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml/badge.svg)](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml)
+
+[界面预览](#界面预览) · [核心实现](#核心实现) · [系统架构](#系统架构) · [快速开始](#快速开始) · [验证与边界](#验证与边界)
+
+</div>
+
+## 项目介绍
+
+服务发生故障时，指标、日志、调用关系和处置手册通常分散在不同位置。AIOps 将这些信息接入同一个分析流程：导入数据、检测异常、结合服务依赖关系对根因候选排序，再检索运维手册，形成带证据和待确认项的诊断报告。
+
+项目提供可视化工作台和异步任务记录，可以沿着一次检测运行追踪关联结果、候选依据与诊断输出。
+
+## 界面预览
+
+### 服务拓扑与异常上下文
+
+通过拓扑查看异常节点、调用方向及上下游依赖；选中节点后检查对应时间窗与异常分数。
+
+<p align="center">
+  <img src="docs/images/topology.jpg" width="860" alt="支付故障合成场景：服务依赖拓扑、异常高亮及节点详情" />
+</p>
+
+### 数据质量与知识库问答
+
+<table>
+  <tr>
+    <td width="50%" align="center"><strong>导入质量报告</strong></td>
+    <td width="50%" align="center"><strong>带来源的运维问答</strong></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/data-quality.jpg" alt="窄屏数据处理页面：导入批次、有效记录及数据质量检查" /></td>
+    <td valign="top"><img src="docs/images/assistant.jpg" alt="窄屏智能对话页面：离线手册摘录与可追溯引用" /></td>
+  </tr>
+</table>
+
+<details>
+<summary>展开查看全域态势总览</summary>
+
+![合成支付故障案例：检测结果、异常热力图与根因候选](docs/images/overview.jpg)
+
+</details>
+
+> 以上为真实运行截图，使用合成 core_scenario 数据。对话截图为明确标注的离线手册摘录，未调用生成模型；截图内的小样本检测分数仅用于检查该场景流程。详见 [展示说明](docs/SHOWCASE.md)。
+
+## 核心实现
+
+| 能力 | 实现方式 | 对应代码 |
+| --- | --- | --- |
+| 多源数据处理 | 指标、日志、事件与拓扑的解析、字段映射、标准化和质量报告 | [data_processing](backend/aiops_platform/modules/data_processing) |
+| 可替换的异常检测 | 统计 Z-score 与 Isolation Forest，保留检测运行及异常事件 | [detection](backend/aiops_platform/modules/detection) |
+| 可解释的候选排序 | 综合依赖关系、异常先后、强度和持续时间打分，输出各项依据 | [ranker.py](backend/aiops_platform/modules/correlation/ranker.py) |
+| 图流程诊断 | LangGraph 编排证据收集、候选分析与报告生成 | [diagnosis](backend/aiops_platform/modules/diagnosis) |
+| Runbook 检索与问答 | 文档分块、向量检索、上下文组装与来源引用 | [knowledge](backend/aiops_platform/modules/knowledge) / [conversation](backend/aiops_platform/modules/conversation) |
+| 异步任务与追踪 | Celery 执行导入、检测、关联与诊断，统一记录状态和错误 | [tasks](backend/aiops_platform/tasks) |
+| 可视化工作台 | 质量报告、时间序列、拓扑与诊断结果 | [frontend](frontend/src) |
+
+根因输出是辅助排查的候选排序，仍需结合现场信息核实。报告保留待确认项，帮助区分已有证据和后续检查。
+
+## 系统架构
+
+~~~mermaid
+flowchart LR
+    UI[Vue 3 工作台] --> N[Nginx]
+    N --> API[FastAPI]
+    API --> DB[(MySQL)]
+    API --> R[(Redis)]
+    R --> W[Celery Worker]
+    D[指标 / 日志 / 事件 / 拓扑] --> P[解析与标准化]
+    W --> P
+    P --> AD[异常检测]
+    AD --> C[异常关联与候选排序]
+    C --> G[LangGraph 诊断]
+    K[Runbook 文档] --> Q[(Qdrant)]
+    Q --> G
+    G --> M[模型网关 / MockLLM]
+    G --> O[结构化报告与证据]
+    O --> DB
+~~~
+
+| 层次 | 技术 |
+| --- | --- |
+| 前端 | Vue 3、TypeScript、Vite、ECharts |
+| API 与任务 | FastAPI、Pydantic、Celery、LangGraph |
+| 持久化与检索 | SQLAlchemy 2、Alembic、MySQL 8、Redis 7、Qdrant |
+| 交付与验证 | Docker Compose、Nginx、pytest、GitHub Actions |
 
 ## 快速开始
 
-### 方式一：Docker Compose 一键部署（推荐用于演示/验收）
+命令从仓库根目录执行。准备 Docker 与 Compose v2；首次构建需要下载镜像和依赖。
 
-```powershell
-cd deploy
+### 1. 准备配置
+
+~~~powershell
+Set-Location deploy
 Copy-Item .env.example .env
+~~~
+
+编辑本地 .env：
+
+- 替换全部 CHANGE_ME_* 占位值。数据库与 Redis 密码变更后，同步更新连接 URL；URL 中的特殊字符需要编码。
+- 在 TLS_CERT_DIR 目录准备 server.crt 和 server.key。证书准备与端口配置见 [部署手册](deploy/README.md)。
+- 示例使用真实向量模型，需准备 deploy/models/ 下的对应模型目录，或配置可访问的模型来源。
+
+只验证页面与业务流程时，可设 EMBEDDING_PROVIDER=fake，并清空 EMBEDDING_MODEL_PATH。伪嵌入没有语义检索质量，不能据此评估 RAG 效果。LLM_API_KEY 留空时诊断使用 MockLLM，推理文字为模板内容。
+
+### 2. 启动并手动导入演示数据
+
+~~~powershell
 docker compose up -d --build
-```
+docker compose ps
+docker compose --profile seed run --rm seed
+~~~
 
-启动后：前端 http://localhost:8080 ，后端 API 经 nginx 反代 `/api`。
-首次启动会自动 seed 演示数据（预置数据集 + 知识库）。
-详细配置、降级策略与常见问题见 [`deploy/README.md`](./deploy/README.md)。
+按示例配置访问 https://localhost:8443，使用 admin 和自行设置的 ADMIN_INITIAL_PASSWORD 登录。演示数据需要显式执行 seed，不会随首次启动自动导入。
 
-### 方式二：本地开发
+### 3. 走完一次诊断流程
 
-前置：本机运行 MySQL 8、Redis 7、Qdrant。
+1. 在「数据」选择 core_scenario，检查导入批次与质量报告。
+2. 在「检测」选择数据集版本并运行检测，查看异常时间窗。
+3. 在「拓扑」关联该次检测，查看异常服务与依赖关系。
+4. 在「关联」运行分析，检查候选排序及证据。
+5. 在「诊断」生成报告；在「智能对话」检索相关 Runbook 并核对引用。
+6. 在「任务」回看运行状态和错误记录。
 
-```powershell
-# 后端
-cd backend
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.venv\Scripts\python.exe -m uvicorn aiops_platform.main:app --reload
-# Celery worker（另开终端）
-.venv\Scripts\python.exe -m celery -A aiops_platform.tasks.celery_app worker --pool=solo --loglevel=info
-# 演示数据
-.venv\Scripts\python.exe scripts\seed_demo_data.py
+## 验证与边界
 
-# 前端（另开终端）
-cd frontend
-npm.cmd install
-npm.cmd run dev
-```
+[GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建。后端测试使用内存 SQLite 与同步任务模式；真实 MySQL、Redis、Qdrant 和外部模型的联通性需要部署后另行验收。
 
-前端 http://localhost:5173 （dev server 代理 `/api` → :8000）。
+~~~powershell
+# 已安装后端依赖的 Python 环境
+Set-Location backend
+python -m pytest -q
 
-## 业务闭环
+# 另一个终端，从仓库根目录执行
+Set-Location frontend
+npm ci
+npm run build
+~~~
 
-在前端依次操作即可走完完整链路（无需手动复制 ID 或调用原始 API）：
+- 合成案例用于复现数据链路与检查结果，不能代表生产故障的泛化性能。
+- 候选排序使用确定性规则，不等同于因果推断；平台不自动执行修复操作。
+- 接入外部模型时，问题和相关证据可能发送到模型提供方。
 
-1. **数据**：导入预置数据集 `core_scenario`（或上传 CSV）
-2. **检测**：选择数据集版本 → 触发异常检测 → 查看异常事件与预测标签
-3. **关联**：选择检测运行 → 触发关联 → 查看根因候选排序
-4. **诊断**：选择关联运行 → 触发诊断 → 查看诊断报告（现象/证据/候选/推理/待确认）
-5. **对话**：进入「智能对话」→ 基于知识库 RAG 提问 → 流式回答并展示可追溯的引用来源
+## 文档导航
 
-任务状态与运行记录可在「任务」页追溯。
-
-## 文档索引
-
-- 总体需求与开发任务书：`docs/AIOps智能故障诊断平台_项目总体需求与开发任务书_V2.0.docx`
-- 开发顺序与阶段交付要求：[`docs/Part-2-总体开发实施蓝图/2-5开发顺序与阶段交付要求.md`](./docs/Part-2-总体开发实施蓝图/2-5开发顺序与阶段交付要求.md)
-- 后端说明：[`backend/README.md`](./backend/README.md)
-- 部署说明：[`deploy/README.md`](./deploy/README.md)
-- 工程初始化计划：`.trae/documents/stage0_engineering_init_plan.md`
-- 各阶段 spec/任务/评审：`.trae/specs/stage{1..7}_*/`
-
-## 技术栈
-
-FastAPI · SQLAlchemy 2.x · Celery · Vue 3 · Vite · TypeScript · MySQL 8 · Redis 7 · Qdrant · Nginx · Docker Compose
-
-## 开发注意事项
-
-- **Vite 配置文件优先级（重要）**：`frontend/` 下同时存在 `vite.config.ts`（源文件）与 `vite.config.js`（编译产物）。Vite 加载配置时 **`.js` 的优先级高于 `.ts`**，因此只修改 `vite.config.ts` 不会生效，必须同步修改 `vite.config.js`。典型场景：调整本地 dev server 的 `/api` 代理目标地址时，两个文件都要改，否则代理仍指向旧地址（表现为 dev 模式 `/api` 请求 `ECONNREFUSED` 或 500）。
-
-## GitHub 托管与部署
-
-请见 [GitHub 托管与部署说明](docs/GITHUB_DEPLOYMENT.md)。
+| 文档 | 内容 |
+| --- | --- |
+| [展示说明](docs/SHOWCASE.md) | 截图来源、演示条件与建议演示顺序 |
+| [部署手册](deploy/README.md) | 环境变量、TLS、模型与常见问题 |
+| [运行手册](deploy/RUNBOOK.md) | 运行维护与故障处理 |
+| [后端说明](backend/README.md) | API、任务与开发入口 |
+| [GitHub 托管与部署](docs/GITHUB_DEPLOYMENT.md) | 私有仓库、CI 与服务器部署的关系 |
