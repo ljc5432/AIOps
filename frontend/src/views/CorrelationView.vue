@@ -15,13 +15,14 @@ import {
 import { listRuns as listDetectionRuns, type DetectionRun } from '../api/detection'
 import { getTask, type TaskRun } from '../api/tasks'
 import { shortId } from '../utils/format'
-
-const TERMINAL = new Set(['SUCCEEDED', 'PARTIAL_SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT'])
+import { taskRunId, useTaskPolling } from '../utils/taskPolling'
+import { useRunLink } from '../utils/useRunLink'
 
 const runs = ref<CorrelationRun[]>([])
 const loading = ref(false)
 const error = ref('')
 const selectedId = ref<string | null>(null)
+const requestedRun = useRunLink(selectedId, selectRun)
 const detailLoading = ref(false)
 const detailError = ref('')
 const events = ref<AnomalyEvent[]>([])
@@ -34,36 +35,41 @@ const evalLoading = ref(false)
 const detectionRuns = ref<DetectionRun[]>([])
 const detectionRunsLoading = ref(false)
 const selectedDetectionRun = ref('')
-const creating = ref(false)
-const createError = ref('')
-const createStatus = ref('')
-let timer: number | null = null
+const { creating, createError, submit } = useTaskPolling('关联', loadRuns)
+let listVersion = 0
+let detailVersion = 0
+onUnmounted(() => {
+  listVersion++
+  detailVersion++
+})
 
-function stopPolling() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
-  }
-}
-onUnmounted(stopPolling)
-
-async function loadRuns() {
+async function loadRuns(task?: TaskRun) {
+  const version = ++listVersion
+  const selection = detailVersion
   loading.value = true
   error.value = ''
   try {
     const res = await listRuns()
+    if (version !== listVersion) return
     runs.value = res.items
-    if (!selectedId.value && runs.value.length) {
-      await selectRun(runs.value[0].correlation_run_id)
+    if (selection !== detailVersion) return
+    if (task) {
+      const id = taskRunId(task, res.items, 'correlation_run_id')
+      if (id) await selectRun(id)
+      else createError.value = '关联分析已完成，但未找到本次任务对应的关联运行。'
+    } else if (!selectedId.value) {
+      const id = requestedRun() ?? runs.value[0]?.correlation_run_id
+      if (id) await selectRun(id)
     }
   } catch (e) {
-    error.value = (e as Error).message
+    if (version === listVersion) error.value = (e as Error).message
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
 async function selectRun(runId: string) {
+  const version = ++detailVersion
   selectedId.value = runId
   detailLoading.value = true
   detailError.value = ''
@@ -74,18 +80,22 @@ async function selectRun(runId: string) {
       getRun(runId),
       getRunEvaluation(runId).catch(() => null),
     ])
+    if (version !== detailVersion) return
     detailRun.value = res.run
     events.value = res.events
     candidates.value = res.candidates
     evaluation.value = evalRes
   } catch (e) {
+    if (version !== detailVersion) return
     detailError.value = (e as Error).message
     detailRun.value = null
     events.value = []
     candidates.value = []
   } finally {
-    detailLoading.value = false
-    evalLoading.value = false
+    if (version === detailVersion) {
+      detailLoading.value = false
+      evalLoading.value = false
+    }
   }
 }
 
@@ -117,39 +127,12 @@ async function loadDetectionRuns() {
   }
 }
 
-async function onCreate() {
+function onCreate() {
   if (!selectedDetectionRun.value) {
     createError.value = '请先选择一个检测运行'
     return
   }
-  creating.value = true
-  createError.value = ''
-  createStatus.value = '已提交，运行中…'
-  stopPolling()
-  try {
-    const task: TaskRun = await createRun(selectedDetectionRun.value)
-    timer = window.setInterval(async () => {
-      const t = await getTask(task.task_id)
-      if (TERMINAL.has(t.status)) {
-        stopPolling()
-        creating.value = false
-        createStatus.value = ''
-        if (t.status === 'SUCCEEDED') {
-          await loadRuns()
-          const refId = t.output_refs?.correlation_run_id
-          const newId =
-            (typeof refId === 'string' ? refId : undefined) || runs.value[0]?.correlation_run_id
-          if (newId) await selectRun(newId)
-        } else {
-          createError.value = t.error_summary || '关联任务失败'
-        }
-      }
-    }, 1000)
-  } catch (e) {
-    creating.value = false
-    createStatus.value = ''
-    createError.value = (e as Error).message
-  }
+  return submit(() => createRun(selectedDetectionRun.value))
 }
 
 function fmtTime(v: string | null): string {
@@ -400,7 +383,7 @@ onMounted(() => {
           {{ creating ? '运行中…' : '触发关联' }}
         </button>
         <span v-if="createError" class="err">{{ createError }}</span>
-        <span v-else-if="creating" class="muted tip">{{ createStatus }}</span>
+        <span v-else-if="creating" class="muted tip">已提交，运行中…</span>
         <span v-else-if="detectionRunsLoading" class="muted tip">加载检测运行…</span>
         <span v-else-if="!detectionRuns.length" class="muted tip">暂无可触发的检测运行（需先在「检测」页完成一次成功检测）</span>
       </div>
@@ -411,7 +394,7 @@ onMounted(() => {
         <div class="panel">
           <div class="panel-head">
             <h3>关联运行</h3>
-            <button class="btn-link" @click="loadRuns" :disabled="loading">刷新</button>
+            <button class="btn-link" @click="loadRuns()" :disabled="loading">刷新</button>
           </div>
           <p v-if="loading" class="muted">加载中…</p>
           <p v-else-if="error" class="err">{{ error }}</p>

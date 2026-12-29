@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import BaseChart from '../components/BaseChart.vue'
 import { verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import { listRuns as listCorrelationRuns, type CorrelationRun } from '../api/correlation'
-import { getTask, type TaskRun } from '../api/tasks'
+import type { TaskRun } from '../api/tasks'
 import {
   createRun,
   exportRun,
@@ -17,12 +17,13 @@ import {
   type ToolCall,
 } from '../api/diagnosis'
 import { shortId, statusMeta } from '../utils/format'
-
-const TERMINAL = new Set(['SUCCEEDED', 'PARTIAL_SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT'])
+import { taskRunId, useTaskPolling } from '../utils/taskPolling'
+import { useRunLink } from '../utils/useRunLink'
 
 const runs = ref<DiagnosisRun[]>([])
 const correlationRuns = ref<CorrelationRun[]>([])
 const selectedId = ref<string | null>(null)
+const requestedRun = useRunLink(selectedId, selectRun)
 const detailRun = ref<DiagnosisRun | null>(null)
 const detailReport = ref<DiagnosisReport | null>(null)
 const detailToolCalls = ref<ToolCall[]>([])
@@ -33,82 +34,71 @@ const detailLoading = ref(false)
 const detailError = ref('')
 
 const selectedCrun = ref('')
-const creating = ref(false)
-const createError = ref('')
+const { creating, createError, submit } = useTaskPolling('诊断', loadAll)
 const exporting = ref(false)
 const exportError = ref('')
-let timer: number | null = null
+let listVersion = 0
+let detailVersion = 0
+onUnmounted(() => {
+  listVersion++
+  detailVersion++
+})
 
-function stopPolling() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
-  }
-}
-onUnmounted(stopPolling)
-
-async function loadAll() {
+async function loadAll(task?: TaskRun) {
+  const version = ++listVersion
+  const selection = detailVersion
   loading.value = true
   error.value = ''
   try {
     const [rs, crs] = await Promise.all([listRuns(), listCorrelationRuns()])
+    if (version !== listVersion) return
     runs.value = rs.items
     correlationRuns.value = crs.items
     if (!selectedCrun.value && crs.items.length) selectedCrun.value = crs.items[0].correlation_run_id
-    if (!selectedId.value && runs.value.length) await selectRun(runs.value[0].diagnosis_run_id)
+    if (selection !== detailVersion) return
+    if (task) {
+      const id = taskRunId(task, rs.items, 'diagnosis_run_id')
+      if (id) await selectRun(id)
+      else createError.value = '诊断已完成，但未找到本次任务对应的诊断运行。'
+    } else if (!selectedId.value) {
+      const id = requestedRun() ?? runs.value[0]?.diagnosis_run_id
+      if (id) await selectRun(id)
+    }
   } catch (e) {
-    error.value = (e as Error).message
+    if (version === listVersion) error.value = (e as Error).message
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
 async function selectRun(runId: string) {
+  const version = ++detailVersion
   selectedId.value = runId
   detailLoading.value = true
   detailError.value = ''
   try {
     const res = await getRun(runId)
+    if (version !== detailVersion) return
     detailRun.value = res.run
     detailReport.value = res.report
     detailToolCalls.value = res.tool_calls || []
   } catch (e) {
+    if (version !== detailVersion) return
     detailError.value = (e as Error).message
     detailRun.value = null
     detailReport.value = null
     detailToolCalls.value = []
   } finally {
-    detailLoading.value = false
+    if (version === detailVersion) detailLoading.value = false
   }
 }
 
-async function onCreate() {
+function onCreate() {
   if (!selectedCrun.value) {
     createError.value = '请先选择一个关联运行（correlation_run_id）'
     return
   }
-  creating.value = true
-  createError.value = ''
-  stopPolling()
-  try {
-    const task: TaskRun = await createRun(selectedCrun.value)
-    timer = window.setInterval(async () => {
-      const t = await getTask(task.task_id)
-      if (TERMINAL.has(t.status)) {
-        stopPolling()
-        creating.value = false
-        if (t.status === 'FAILED') {
-          createError.value = t.error_summary || '诊断任务失败'
-        }
-        await loadAll()
-        // 选中最新一条诊断运行
-        if (runs.value.length) await selectRun(runs.value[0].diagnosis_run_id)
-      }
-    }, 1000)
-  } catch (e) {
-    creating.value = false
-    createError.value = (e as Error).message
-  }
+  return submit(() => createRun(selectedCrun.value))
 }
 
 async function onExport(format: 'md' | 'json') {
@@ -259,7 +249,7 @@ onMounted(loadAll)
         <div class="panel">
           <div class="panel-head">
             <h3>诊断运行</h3>
-            <button class="btn-link" @click="loadAll" :disabled="loading">刷新</button>
+            <button class="btn-link" @click="loadAll()" :disabled="loading">刷新</button>
           </div>
           <p v-if="loading" class="muted">加载中…</p>
           <p v-else-if="error" class="err">{{ error }}</p>

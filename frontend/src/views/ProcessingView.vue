@@ -26,6 +26,7 @@ const loadingQuality = ref(false)
 const loadingMetrics = ref(false)
 const loadingEntities = ref(false)
 const error = ref('')
+let datasetRequest = 0
 
 async function loadAll() {
   loading.value = true
@@ -44,20 +45,17 @@ async function loadAll() {
 }
 
 async function loadDataset(id: string) {
-  if (!id) {
-    quality.value = null
-    metrics.value = null
-    entities.value = null
-    return
-  }
+  // 清空或切回同一数据集也会使早先发出的请求失效。
+  const request = ++datasetRequest
   // 切换数据集时先清空，避免闪现上一个数据集的内容
   quality.value = null
   metrics.value = null
   entities.value = null
   error.value = ''
-  loadingQuality.value = true
-  loadingMetrics.value = true
-  loadingEntities.value = true
+  loadingQuality.value = Boolean(id)
+  loadingMetrics.value = Boolean(id)
+  loadingEntities.value = Boolean(id)
+  if (!id) return
 
   // 三块并行加载，单块失败不影响其他块（allSettled，永不抛未处理异常）
   const settled = await Promise.allSettled([
@@ -65,6 +63,7 @@ async function loadDataset(id: string) {
     getMetrics(id, { limit: 50 }),
     getEntities(id),
   ])
+  if (request !== datasetRequest) return
   loadingQuality.value = false
   loadingMetrics.value = false
   loadingEntities.value = false
@@ -125,7 +124,7 @@ function fmt(v: unknown): string {
 function fmtDetails(v: Record<string, unknown> | null): string {
   if (!v || typeof v !== 'object' || Object.keys(v).length === 0) return '—'
   try {
-    return JSON.stringify(v)
+    return JSON.stringify(v, null, 2)
   } catch {
     return '—'
   }
@@ -257,55 +256,70 @@ const batchOption = computed<EChartsOption>(() => ({
           <div class="kv"><span class="k">批次数</span><span>{{ quality.batches.length }}</span></div>
 
           <h4>批次列表</h4>
-          <table v-if="quality.batches.length" class="tbl">
-            <thead>
-              <tr>
-                <th>批次 ID</th>
-                <th>文件</th>
-                <th>格式</th>
-                <th>记录数</th>
-                <th>质量状态</th>
-                <th>质量摘要</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="b in quality.batches" :key="b.batch_id">
-                <td class="mono" :title="b.batch_id">{{ shortId(b.batch_id) }}</td>
-                <td>{{ fmt(b.file_name) }}</td>
-                <td>{{ fmt(b.format) }}</td>
-                <td>{{ b.record_count }}</td>
-                <td>
-                  <span :class="['badge', 'badge-' + statusTone(b.quality_status)]">{{ fmt(b.quality_status) }}</span>
-                </td>
-                <td class="muted mono">{{ fmtDetails(b.quality_summary) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-if="quality.batches.length" class="data-scroll" role="region" aria-label="批次列表" tabindex="0">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>批次 ID</th>
+                  <th>文件</th>
+                  <th>格式</th>
+                  <th>记录数</th>
+                  <th>质量状态</th>
+                  <th>质量摘要</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="b in quality.batches" :key="b.batch_id">
+                  <td class="mono" :title="b.batch_id">{{ shortId(b.batch_id) }}</td>
+                  <td class="file-name">{{ fmt(b.file_name) }}</td>
+                  <td>{{ fmt(b.format) }}</td>
+                  <td>{{ b.record_count }}</td>
+                  <td>
+                    <span :class="['badge', 'badge-' + statusTone(b.quality_status)]">{{ fmt(b.quality_status) }}</span>
+                  </td>
+                  <td class="batch-summary">
+                    <details v-if="b.quality_summary && Object.keys(b.quality_summary).length">
+                      <summary>
+                        <template v-if="b.quality_summary.valid != null && b.quality_summary.total != null">
+                          有效 {{ b.quality_summary.valid }} / {{ b.quality_summary.total }} 条
+                        </template>
+                        <template v-else>查看摘要</template>
+                      </summary>
+                      <pre class="mono">{{ fmtDetails(b.quality_summary) }}</pre>
+                    </details>
+                    <span v-else class="muted">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p v-else class="muted">暂无批次记录。</p>
 
           <h4>质量问题明细</h4>
-          <table v-if="quality.issues.length" class="tbl">
-            <thead>
-              <tr>
-                <th>行号</th>
-                <th>问题码</th>
-                <th>严重度</th>
-                <th>消息</th>
-                <th>详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="i in quality.issues" :key="i.id">
-                <td>{{ fmt(i.row_number) }}</td>
-                <td class="mono">{{ i.issue_code }}</td>
-                <td>
-                  <span :class="['badge', 'badge-' + severityTone(i.severity)]">{{ fmt(i.severity) }}</span>
-                </td>
-                <td>{{ fmt(i.message) }}</td>
-                <td class="muted mono">{{ fmtDetails(i.details) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-if="quality.issues.length" class="data-scroll" role="region" aria-label="质量问题明细" tabindex="0">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>行号</th>
+                  <th>问题码</th>
+                  <th>严重度</th>
+                  <th>消息</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="i in quality.issues" :key="i.id">
+                  <td>{{ fmt(i.row_number) }}</td>
+                  <td class="mono">{{ i.issue_code }}</td>
+                  <td>
+                    <span :class="['badge', 'badge-' + severityTone(i.severity)]">{{ fmt(i.severity) }}</span>
+                  </td>
+                  <td>{{ fmt(i.message) }}</td>
+                  <td class="issue-details mono">{{ fmtDetails(i.details) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p v-else class="muted">未发现质量问题。</p>
         </template>
         <p v-else-if="!loadingQuality" class="muted">暂无质量报告。</p>
@@ -363,26 +377,28 @@ const batchOption = computed<EChartsOption>(() => ({
             共 {{ metrics.total }} 条，展示前 {{ metrics.items.length }} 条（limit=50）
           </span>
         </div>
-        <table v-if="metrics?.items.length" class="tbl">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>entity_id</th>
-              <th>指标</th>
-              <th>值</th>
-              <th>单位</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="m in metrics.items" :key="m.record_id">
-              <td class="mono">{{ m.event_time }}</td>
-              <td class="mono" :title="m.entity_id">{{ shortId(m.entity_id) }}</td>
-              <td>{{ m.metric_name }}</td>
-              <td class="mono">{{ metricValue(m.metric_value) }}</td>
-              <td class="muted">{{ fmt(m.metric_unit) }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-if="metrics?.items.length" class="data-scroll" role="region" aria-label="标准化指标样本" tabindex="0">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>entity_id</th>
+                <th>指标</th>
+                <th>值</th>
+                <th>单位</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="m in metrics.items" :key="m.record_id">
+                <td class="mono">{{ m.event_time }}</td>
+                <td class="mono" :title="m.entity_id">{{ shortId(m.entity_id) }}</td>
+                <td>{{ m.metric_name }}</td>
+                <td class="mono">{{ metricValue(m.metric_value) }}</td>
+                <td class="muted">{{ fmt(m.metric_unit) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p v-else-if="!loadingMetrics" class="muted">暂无标准化指标记录。</p>
       </div>
 
@@ -393,27 +409,29 @@ const batchOption = computed<EChartsOption>(() => ({
           <span v-if="loadingEntities" class="muted tip">加载中…</span>
           <span v-else-if="entities" class="muted tip">共 {{ entities.total }} 条</span>
         </div>
-        <table v-if="entities?.items.length" class="tbl">
-          <thead>
-            <tr>
-              <th>外部标识 external_entity_id</th>
-              <th>内部 ID entity_id</th>
-              <th>实体类型</th>
-              <th>来源 source_id</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in entities.items" :key="e.entity_id">
-              <td class="mono" :title="e.external_entity_id">{{ e.external_entity_id }}</td>
-              <td class="mono" :title="e.entity_id">{{ shortId(e.entity_id) }}</td>
-              <td>
-                <span v-if="e.entity_type" class="badge badge-blue">{{ e.entity_type }}</span>
-                <span v-else class="muted">—</span>
-              </td>
-              <td class="mono muted" :title="e.source_id">{{ shortId(e.source_id) }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-if="entities?.items.length" class="data-scroll" role="region" aria-label="实体映射" tabindex="0">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>外部标识 external_entity_id</th>
+                <th>内部 ID entity_id</th>
+                <th>实体类型</th>
+                <th>来源 source_id</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="e in entities.items" :key="e.entity_id">
+                <td class="mono" :title="e.external_entity_id">{{ e.external_entity_id }}</td>
+                <td class="mono" :title="e.entity_id">{{ shortId(e.entity_id) }}</td>
+                <td>
+                  <span v-if="e.entity_type" class="badge badge-blue">{{ e.entity_type }}</span>
+                  <span v-else class="muted">—</span>
+                </td>
+                <td class="mono muted" :title="e.source_id">{{ shortId(e.source_id) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p v-else-if="!loadingEntities" class="muted">暂无实体映射记录。</p>
       </div>
     </template>
@@ -425,9 +443,21 @@ const batchOption = computed<EChartsOption>(() => ({
 <style scoped>
 .page-title { margin: 0 0 4px; font-size: 22px; font-weight: 700; color: #111827; }
 .page-sub { margin: 0 0 18px; font-size: 13px; color: #6b7280; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .panel-head h3 { margin: 0; }
 .panel h3 { border-left: 3px solid #2563eb; padding-left: 10px; }
 .tip { font-size: 12px; }
 .selector-panel { margin-top: 0; }
+.selector-panel label { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: 0; white-space: nowrap; }
+.selector-panel select { min-width: 0; margin-left: 0; }
+.data-scroll { max-width: 100%; overflow-x: auto; }
+.data-scroll:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.file-name, .kv .mono, .err { overflow-wrap: anywhere; }
+.batch-summary { min-width: 9rem; }
+.batch-summary summary { color: var(--accent-cyan); cursor: pointer; }
+.batch-summary pre, .issue-details { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.batch-summary pre { margin: 8px 0 0; padding: 8px; }
+@media (max-width: 760px) {
+  .tbl th, .tbl td { padding: 8px 6px; }
+}
 </style>

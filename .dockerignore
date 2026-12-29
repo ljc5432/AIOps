@@ -9,3 +9,19 @@ deploy/models/
 logs/
 *.log
 .git/
+
+# Never send local credentials or user data to the image builder
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+.trae/
+.codex/
+.venv/
+deploy/certs/
+deploy/backups/
+backend/data/staging/
+*.docx
+*.pdf

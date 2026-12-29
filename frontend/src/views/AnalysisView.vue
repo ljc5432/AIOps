@@ -14,9 +14,7 @@ import {
   type DetectionRun,
 } from '../api/detection'
 import { shortId } from '../utils/format'
-
-/** 无标签列时的评价边界固定说明文案（不得展示伪造指标数值）。 */
-const BOUNDARY_TEXT = '当前数据集无标签列，Precision/Recall/F1/AUC 对照与评价在离线测试侧完成'
+import { evaluationCount, evaluationNote } from '../utils/evaluation'
 
 /** result_summary 中可能存在的在线评价指标字段（未来兼容）。 */
 const METRIC_FIELDS: { key: string; label: string }[] = [
@@ -32,9 +30,11 @@ const selectedId = ref('')
 const runDetail = ref<DetectionRun | null>(null)
 const results = ref<DetectionResult[]>([])
 const resultsTotal = ref(0)
+const visibleRows = ref(100)
 const evaluation = ref<DetectionEvaluation | null>(null)
 const heatmap = ref<DetectionHeatmap | null>(null)
-const evalLoading = ref(false)
+const evalFailed = ref(false)
+let detailToken = 0
 
 const listLoading = ref(false)
 const listError = ref('')
@@ -114,44 +114,23 @@ const scoreStats = computed<{ min: number | null; max: number | null; avg: numbe
   return { min, max, avg }
 })
 
-/** 单场景合成数据的评价边界说明（必须与真实指标一起展示，避免误读）。 */
-const SINGLE_SCENARIO_NOTE =
-  '单场景合成数据；Recall=1.0 因整体判异常，AUC=1.0 不可外推，仅用于链路验证。'
-
 const evalTiles = computed(() => {
   const m = evaluation.value?.metrics
   if (!m) return []
-  const rows: { label: string; key: string }[] = [
-    { label: 'Precision', key: 'precision' },
-    { label: 'Recall', key: 'recall' },
-    { label: 'F1', key: 'f1' },
-    { label: 'AUC-ROC', key: 'auc_roc' },
-    { label: 'AUC-PR', key: 'auc_pr' },
-  ]
-  return rows.map((r) => {
-    const v = m[r.key]
-    return { label: r.label, value: typeof v === 'number' ? v.toFixed(4) : '—' }
-  })
-})
-
-const evalMatched = computed(() => {
-  const m = evaluation.value?.metrics
-  if (!m) return null
-  if (typeof m.matched === 'number') return m.matched
-  if (typeof m.tp === 'number' && typeof m.fp === 'number' && typeof m.fn === 'number') {
-    return m.tp + m.fp + m.fn
-  }
-  return null
+  return METRIC_FIELDS.map(({ key, label }) => ({ label, value: fmtNum(asNumber(m[key])) }))
 })
 
 /** 混淆矩阵：由离线评价的 tp/fp/fn（与 matched 推出的 tn）构成。 */
 const confusionCells = computed(() => {
   const m = evaluation.value?.metrics
   if (!m) return null
-  if (typeof m.tp !== 'number' || typeof m.fp !== 'number' || typeof m.fn !== 'number') return null
-  const matched = evalMatched.value ?? m.tp + m.fp + m.fn
-  const tn = Math.max(0, matched - m.tp - m.fp - m.fn)
-  return { tp: m.tp, fp: m.fp, fn: m.fn, tn }
+  const tp = evaluationCount(m.tp)
+  const fp = evaluationCount(m.fp)
+  const fn = evaluationCount(m.fn)
+  const matched = evaluationCount(m.matched)
+  if (tp === null || fp === null || fn === null || matched === null) return null
+  const tn = matched - tp - fp - fn
+  return tn < 0 ? null : { tp, fp, fn, tn }
 })
 
 const confusionOption = computed<EChartsOption>(() => {
@@ -179,7 +158,7 @@ const confusionOption = computed<EChartsOption>(() => {
     },
     yAxis: {
       type: 'category',
-      data: ['实际异常', '实际正常'],
+      data: ['实际正常', '实际异常'],
       axisLabel: { fontSize: 11 },
       splitArea: { show: false },
     },
@@ -269,58 +248,52 @@ function isAnomalous(label: string | null): boolean {
 }
 
 async function loadRuns() {
+  if (listLoading.value) return
   listLoading.value = true
   listError.value = ''
   try {
     const resp = await listRuns()
     runs.value = resp.items
-    if (!selectedId.value && runs.value.length) {
-      await selectRun(runs.value[0].detection_run_id)
-    }
+    const selected = runs.value.find((r) => r.detection_run_id === selectedId.value)
+    await selectRun((selected ?? runs.value[0])?.detection_run_id ?? '')
   } catch (e: unknown) {
     listError.value = (e as Error).message
-    runs.value = []
   } finally {
     listLoading.value = false
   }
 }
 
 async function selectRun(runId: string) {
-  if (!runId) {
-    selectedId.value = ''
-    runDetail.value = null
-    results.value = []
-    resultsTotal.value = 0
-    evaluation.value = null
-    heatmap.value = null
-    return
-  }
+  const token = ++detailToken
   selectedId.value = runId
-  detailLoading.value = true
+  detailLoading.value = !!runId
   detailError.value = ''
   runDetail.value = null
   results.value = []
   resultsTotal.value = 0
+  visibleRows.value = 100
   evaluation.value = null
   heatmap.value = null
-  evalLoading.value = true
+  evalFailed.value = false
+  if (!runId) return
   try {
     const [detail, res, evalRes, heat] = await Promise.all([
       getRun(runId),
       getRunResults(runId),
-      getRunEvaluation(runId).catch(() => null),
+      getRunEvaluation(runId).catch(() => undefined),
       getRunHeatmap(runId).catch(() => null),
     ])
+    if (token !== detailToken) return
     runDetail.value = detail
     results.value = res.items
     resultsTotal.value = res.total
-    evaluation.value = evalRes
+    evalFailed.value = evalRes === undefined
+    evaluation.value = evalRes ?? null
     heatmap.value = heat
   } catch (e: unknown) {
-    detailError.value = (e as Error).message
+    if (token === detailToken) detailError.value = (e as Error).message
   } finally {
-    detailLoading.value = false
-    evalLoading.value = false
+    if (token === detailToken) detailLoading.value = false
   }
 }
 
@@ -334,7 +307,7 @@ onMounted(loadRuns)
 <template>
   <section>
     <h2 class="page-title">结果分析</h2>
-    <p class="page-sub">选择一个检测运行，查看结果汇总、分数/标签分布与明细；评价指标如实展示可得内容并标注评价边界。</p>
+    <p class="page-sub">选择一次检测运行，查看离线评价、异常分数、标签分布和检测明细。</p>
 
     <div class="panel">
       <div class="panel-head">
@@ -367,33 +340,30 @@ onMounted(loadRuns)
           <div class="panel-head">
             <h3>离线评价（真值对齐）</h3>
             <span v-if="evaluation" class="badge badge-purple">
-              {{ evaluation.match_grain || 'ENTITY_TIME_WINDOW' }}
+              {{ evaluation.match_grain || '已评价' }}
             </span>
-            <span v-else class="badge badge-gray">待评价</span>
+            <span v-else class="badge badge-gray">{{ evalFailed ? '加载失败' : '待评价' }}</span>
           </div>
           <template v-if="evaluation && evalTiles.length">
             <div class="stat-tiles">
               <div v-for="t in evalTiles" :key="t.label" class="stat-tile">
                 <div class="stat-label">{{ t.label }}</div>
                 <div class="stat-value">{{ t.value }}</div>
-                <div class="stat-hint">
-                  matched {{ evalMatched ?? '—' }} · {{ evaluation.label_source || '离线真值' }}
-                </div>
               </div>
             </div>
-            <p class="chart-note boundary-note">{{ SINGLE_SCENARIO_NOTE }}</p>
+            <p class="chart-note boundary-note">{{ evaluationNote(evaluation.metrics) }}</p>
+            <p v-if="evaluation.label_source" class="muted">真值来源 {{ evaluation.label_source }}</p>
           </template>
-          <p v-else-if="evalLoading" class="muted">加载评价结果…</p>
-          <p v-else class="muted boundary">
-            {{ BOUNDARY_TEXT }}；该运行尚未写入离线评价（可通过 backend/scripts/evaluate_runs.py 生成）。
-          </p>
+          <p v-else-if="evalFailed" class="err">离线评价加载失败，请刷新重试。</p>
+          <p v-else-if="evaluation" class="muted boundary">本次评价未提供指标。</p>
+          <p v-else class="muted boundary">该运行尚未写入离线评价。</p>
         </div>
 
         <div class="chart-grid chart-grid-2">
           <div class="panel chart-card">
             <h4>混淆矩阵（TP / FP / FN / TN）</h4>
             <BaseChart v-if="confusionCells" :option="confusionOption" :height="280" />
-            <div v-else class="chart-empty">该运行暂无离线评价，无法还原混淆矩阵</div>
+            <div v-else class="chart-empty">缺少完整且一致的匹配样本数和分类计数，无法还原混淆矩阵。</div>
           </div>
           <div class="panel chart-card">
             <h4>主体 × 时间异常分数热力</h4>
@@ -401,7 +371,6 @@ onMounted(loadRuns)
               v-if="heatmap && heatmap.entities.length"
               :option="heatmapOption"
               :height="320"
-              :loading="evalLoading"
             />
             <div v-else class="chart-empty">该运行暂无可用的异常分数矩阵</div>
           </div>
@@ -419,7 +388,7 @@ onMounted(loadRuns)
           <div class="kv"><span class="k">总记录数</span><span><b>{{ totalCount }}</b></span></div>
           <div class="kv"><span class="k">异常数</span><span><b :class="anomalousCount > 0 ? 'anom-count' : ''">{{ anomalousCount }}</b></span></div>
 
-          <h4>评价指标</h4>
+          <h4 v-if="hasMetrics">运行摘要中的评价指标</h4>
           <table v-if="hasMetrics" class="tbl metrics-tbl">
             <thead>
               <tr><th>指标</th><th>数值</th></tr>
@@ -431,7 +400,6 @@ onMounted(loadRuns)
               </tr>
             </tbody>
           </table>
-          <p v-else class="muted boundary">{{ BOUNDARY_TEXT }}</p>
         </div>
 
         <!-- Panel 2：分布 -->
@@ -476,7 +444,7 @@ onMounted(loadRuns)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="it in results" :key="it.detection_result_id">
+              <tr v-for="it in results.slice(0, visibleRows)" :key="it.detection_result_id">
                 <td :title="it.subject_id">{{ entityLabel(it) }}</td>
                 <td class="mono">{{ it.start_time }} ~ {{ it.end_time }}</td>
                 <td class="mono">{{ fmtNum(asNumber(it.raw_score)) }}</td>
@@ -490,6 +458,7 @@ onMounted(loadRuns)
             </tbody>
           </table>
           <p v-else class="muted">该运行暂无检测结果。</p>
+          <button v-if="results.length > visibleRows" @click="visibleRows += 100">显示更多（已显示 {{ visibleRows }} 条）</button>
         </div>
       </template>
     </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import {
   createConversation,
   deleteConversation,
@@ -97,6 +97,7 @@ async function selectConversation(id: string) {
   if (sending.value || id === activeId.value) return
   pendingDelete.value = null // 切换会话时收起待确认删除条，避免误删
   activeId.value = id
+  messages.value = []
   error.value = ''
   await loadMessages()
 }
@@ -147,6 +148,7 @@ async function doDelete() {
 async function send() {
   const text = input.value.trim()
   if (!text || sending.value || !activeId.value) return
+  ++msgLoadToken // 上一轮历史记录回读不能覆盖即将接收的分片
   sending.value = true
   error.value = ''
 
@@ -159,7 +161,8 @@ async function send() {
     references: null,
     created_at: new Date().toISOString(),
   }
-  const assistantMsg: ChatMsg = {
+  // 回调和模板共用同一响应式对象，让每个分片和结束标记都能触发更新。
+  const assistantMsg = reactive<ChatMsg>({
     id: tempId--,
     conversation_id: cid,
     role: 'assistant',
@@ -167,13 +170,14 @@ async function send() {
     references: null,
     created_at: new Date().toISOString(),
     streaming: true,
-  }
+  })
   messages.value.push(userMsg, assistantMsg)
   input.value = ''
   scrollToBottom()
 
   abortStream()
-  streamController = new AbortController()
+  const controller = new AbortController()
+  streamController = controller
   let aborted = false
   try {
     await streamMessage(
@@ -181,18 +185,20 @@ async function send() {
       text,
       {
         onDelta: (chunk) => {
+          if (controller.signal.aborted || activeId.value !== cid) return
           assistantMsg.content += chunk
           scrollToBottom()
         },
         onDone: (refs: ChatReference[]) => {
+          if (controller.signal.aborted || activeId.value !== cid) return
           assistantMsg.references = refs
           assistantMsg.streaming = false
         },
       },
-      streamController.signal,
+      controller.signal,
     )
   } catch (e: unknown) {
-    if ((e as Error).name === 'AbortError') {
+    if (controller.signal.aborted || (e as Error).name === 'AbortError') {
       // 切换/删除/卸载导致的主动中止，不视为错误
       aborted = true
     } else {
@@ -204,7 +210,7 @@ async function send() {
     streamController = null
     sending.value = false
     // 主动中止时不回读（会话可能已切换/删除），避免过期请求覆盖当前视图
-    if (!aborted) {
+    if (!aborted && !controller.signal.aborted && activeId.value === cid) {
       await loadMessages()
       scrollToBottom()
     }
@@ -218,7 +224,7 @@ function stopGeneration() {
     last.streaming = false
     last.stopped = true
   }
-  abortStream() // 触发 AbortError，send() 的 finally 会复位 sending 且不回读
+  abortStream() // 即使流在中止后正常结束，也保留已收到的内容
 }
 
 async function rate(m: ChatMsg, rating: 'up' | 'down') {
@@ -522,7 +528,9 @@ onUnmounted(() => {
   justify-content: flex-start;
 }
 .bubble {
+  min-width: 0;
   max-width: 78%;
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   border-radius: 10px;
   /* 背景与描边由 style.css 的深色主题统一控制，这里只保留布局与文字色 */
@@ -538,6 +546,7 @@ onUnmounted(() => {
 }
 .msg-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
@@ -626,6 +635,7 @@ onUnmounted(() => {
 }
 .ref-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
@@ -645,6 +655,7 @@ onUnmounted(() => {
 }
 .input-row textarea {
   flex: 1;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid #d1d5db;
   border-radius: 6px;
@@ -662,5 +673,24 @@ onUnmounted(() => {
 .empty-center {
   text-align: center;
   margin: auto 0;
+}
+@media (max-width: 760px) {
+  .chat-layout {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sidebar {
+    width: 100%;
+    margin-top: 0;
+    padding: 12px 16px;
+  }
+  .conv-list { max-height: 118px; }
+  .chat-main {
+    flex: none;
+    height: clamp(420px, 60vh, 640px);
+    margin-top: 0;
+    padding: 14px;
+  }
+  .bubble { max-width: 96%; }
 }
 </style>

@@ -14,11 +14,12 @@ from aiops_platform.core.enums import TaskStatus
 from aiops_platform.core.errors import PlatformError
 from aiops_platform.db.models import TaskEvent
 from aiops_platform.db.models_data import EntityMapping, MetricRecord
-from aiops_platform.db.models_detection import DetectionResult
+from aiops_platform.db.models_detection import DetectionResult, DetectionRun
 from aiops_platform.db.session import get_session_factory
 from aiops_platform.modules.detection import load_detectors, registry
 from aiops_platform.modules.detection.base import FeatureBlock
 from aiops_platform.modules.detection.evaluation import compute_metrics
+from aiops_platform.tasks.detection import run_detection
 
 TERMINAL = {s.value for s in TaskStatus.terminal()}
 
@@ -63,6 +64,19 @@ def _run_detection(client, dsv_id: str, detector_key: str = "statistical_zscore"
     t = _poll(client, task["task_id"])
     assert t["status"] == "SUCCEEDED", t
     return t
+
+
+def test_redelivered_detection_keeps_original_run_and_results(client):
+    """同一条 Celery 消息再次送达，不应重新生成检测运行、结果或状态事件。"""
+    original = _run_detection(client, _ingest_core(client))
+    task_id = original["task_id"]
+    result = run_detection.run(task_id)
+    assert result == {key: original[key] for key in ("task_id", "status", "business_result_code")}
+    with _session() as db:
+        runs = db.query(DetectionRun).filter_by(task_id=task_id).all()
+        assert (len(runs), db.query(DetectionResult).count()) == (1, 75)
+        assert runs[0].detection_run_id == original["output_refs"]["detection_run_id"]
+    assert _poll(client, task_id) == original
 
 
 def _entity_external_map(db, dsv_id: str) -> dict[str, str]:

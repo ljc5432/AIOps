@@ -3,6 +3,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..core.enums import ErrorCategory, TaskStatus
@@ -33,8 +34,8 @@ def transition(
     now = utcnow()
     if to_status == TaskStatus.QUEUED and not task.queued_at:
         task.queued_at = now
-    if to_status == TaskStatus.RUNNING and not task.started_at:
-        task.started_at = now
+    if to_status == TaskStatus.RUNNING:
+        task.started_at = task.started_at or now
         task.attempt_count = (task.attempt_count or 0) + 1
     if to_status in TaskStatus.terminal():
         task.finished_at = now
@@ -48,6 +49,7 @@ def transition(
     db.add(
         TaskEvent(
             task_id=task.task_id,
+            attempt=task.attempt_count or 1,
             from_status=from_status,
             to_status=to_status.value,
             reason=reason,
@@ -63,59 +65,77 @@ def transition(
 BusinessFn = Callable[[Session, TaskRun], tuple[str | None, dict | None]]
 
 
-def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
-    """在独立 DB 会话中执行任务：RUNNING → SUCCEEDED/FAILED，记录事件与错误。"""
-    db = get_session_factory()()
-    task = db.get(TaskRun, task_id)
-    if task is None:
-        db.close()
-        raise PlatformError(
-            "TASK_NOT_FOUND",
-            f"任务不存在: {task_id}",
-            category=ErrorCategory.VALIDATION_ERROR,
+def _claim_task(db: Session, task: TaskRun) -> bool:
+    """仅允许一个 worker 领取当前尝试。等待重试的任务必须先由调度方重新入队。"""
+    if task.status not in (TaskStatus.PENDING.value, TaskStatus.QUEUED.value):
+        return False
+
+    # 两个 worker 可能读到同一份旧状态。由数据库裁决，领取和开始事件在同一事务提交。
+    # 保留 ORM 对象的旧状态，供 transition 记录真实的 from_status。
+    claimed = db.execute(
+        update(TaskRun)
+        .where(
+            TaskRun.task_id == task.task_id,
+            TaskRun.status == task.status,
+            TaskRun.attempt_count == task.attempt_count,
         )
-    try:
+        .values(status=TaskStatus.RUNNING.value)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        # 结束旧事务，重新查询才能在可重复读隔离级别下看到获胜者提交的状态。
+        db.rollback()
+        return False
+    transition(db, task, TaskStatus.RUNNING, reason="worker 开始执行")
+    return True
+
+
+def _task_result(task: TaskRun) -> dict:
+    return {
+        "task_id": task.task_id,
+        "status": task.status,
+        "business_result_code": task.business_result_code,
+    }
+
+
+def execute_managed_task(task_id: str, business_fn: BusinessFn) -> dict:
+    """同一尝试仅由领取成功的 worker 执行业务，重复投递返回当前状态。"""
+    with get_session_factory()() as db:
+        task = db.get(TaskRun, task_id)
+        if task is None:
+            raise PlatformError(
+                "TASK_NOT_FOUND",
+                f"任务不存在: {task_id}",
+                category=ErrorCategory.VALIDATION_ERROR,
+            )
+        if not _claim_task(db, task):
+            return _task_result(task)
+
         ctx_token = task_id_var.set(task_id)
         started = time.perf_counter()
-        if task.status in (TaskStatus.PENDING.value, TaskStatus.QUEUED.value):
-            transition(db, task, TaskStatus.RUNNING, reason="worker 开始执行")
-        result_code, output = business_fn(db, task)
-        transition(
-            db,
-            task,
-            TaskStatus.SUCCEEDED,
-            reason="执行完成",
-            business_result_code=result_code,
-            output_refs=output,
-        )
+        try:
+            result_code, output = business_fn(db, task)
+            transition(
+                db,
+                task,
+                TaskStatus.SUCCEEDED,
+                reason="执行完成",
+                business_result_code=result_code,
+                output_refs=output,
+            )
+        except Exception as exc:
+            # 先撤销尚未提交的业务写入，避免记录 FAILED 时把半成品一并提交。
+            db.rollback()
+            if isinstance(exc, PlatformError):
+                logger.warning("任务 %s 平台错误: %s", task_id, exc.error_code)
+                summary = f"{exc.error_code}: {exc.message}"
+            else:
+                logger.exception("任务 %s 未预期错误", task_id)
+                summary = f"{type(exc).__name__}: {exc}"
+            transition(db, task, TaskStatus.FAILED, reason=summary, error_summary=summary)
+            record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
+            raise
+        finally:
+            task_id_var.reset(ctx_token)
         record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
-        return {
-            "task_id": task_id,
-            "status": task.status,
-            "business_result_code": task.business_result_code,
-        }
-    except PlatformError as e:
-        logger.warning("任务 %s 平台错误: %s", task_id, e.error_code)
-        transition(
-            db,
-            task,
-            TaskStatus.FAILED,
-            reason=f"{e.error_code}: {e.message}",
-            error_summary=f"{e.error_code}: {e.message}",
-        )
-        record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
-        raise
-    except Exception as e:  # noqa: BLE001
-        logger.exception("任务 %s 未预期错误", task_id)
-        transition(
-            db,
-            task,
-            TaskStatus.FAILED,
-            reason=f"{type(e).__name__}: {e}",
-            error_summary=f"{type(e).__name__}: {e}",
-        )
-        record_task_run(task.task_type, task.status.lower(), time.perf_counter() - started)
-        raise
-    finally:
-        task_id_var.reset(ctx_token)
-        db.close()
+        return _task_result(task)

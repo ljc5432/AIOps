@@ -36,3 +36,39 @@ deploy/models/
 deploy/certs/
 
 deploy/backups/
+
+# Private local configuration, credentials and machine artifacts
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.netrc
+.npmrc
+.pypirc
+.trae/
+.codex/
+*.tsbuildinfo
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Uploaded user data and local bundles; curated test fixtures remain tracked
+backend/data/staging/
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.zip
+*.7z
+*.tar
+*.gz
+/*.docx
+/*.pdf

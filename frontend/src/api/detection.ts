@@ -113,14 +113,22 @@ export function getRun(runId: string): Promise<DetectionRun> {
   return http<DetectionRun>(`/api/detection/runs/${runId}`)
 }
 
-export function getRunResults(
+export async function getRunResults(
   runId: string,
   params: { entity_id?: string; predicted_label?: string } = {},
 ): Promise<DetectionResultList> {
   const qs = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => v && qs.set(k, v))
-  const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return http<DetectionResultList>(`/api/detection/runs/${runId}/results${suffix}`)
+  // 四个页面按运行聚合统计，不能把后端默认返回的前 100 条当成完整结果。
+  qs.set('limit', '1000')
+  const items: DetectionResult[] = []
+  while (true) {
+    qs.set('offset', String(items.length))
+    const page = await http<DetectionResultList>(`/api/detection/runs/${runId}/results?${qs.toString()}`)
+    items.push(...page.items)
+    if (items.length >= page.total) return { total: page.total, items }
+    if (!page.items.length) throw new Error('检测结果不完整，请刷新后重试。')
+  }
 }
 
 /** 该检测运行最新的离线评价；未评价时为 null。 */

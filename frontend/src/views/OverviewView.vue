@@ -11,6 +11,7 @@ import { getRunHeatmap, getRunResults, type DetectionHeatmap } from '../api/dete
 import { getRun as getCorrelationRun, type CorrelationRunDetail } from '../api/correlation'
 import { listDatasets, type DatasetVersion } from '../api/datasets'
 import { shortId } from '../utils/format'
+import { evaluationNote } from '../utils/evaluation'
 
 const REFRESH_SECONDS = 30
 
@@ -18,7 +19,7 @@ const summary = ref<OverviewSummary | null>(null)
 const datasets = ref<DatasetVersion[]>([])
 const selectedDataset = ref('')
 const heatmap = ref<DetectionHeatmap | null>(null)
-const detResults = ref<{ predicted_label: string | null }[]>([])
+const detResults = ref<{ predicted_label: string | null }[] | null>(null)
 const corrDetail = ref<CorrelationRunDetail | null>(null)
 
 const loading = ref(false)
@@ -26,10 +27,11 @@ const error = ref('')
 const updatedAt = ref<Date | null>(null)
 const countdown = ref(REFRESH_SECONDS)
 let ticker: number | null = null
+let loadToken = 0
 
 const datasetLabel = computed(() => {
   const d = summary.value?.dataset
-  return d ? `${d.dataset_name} · ${shortId(d.dataset_version_id)}` : '全部数据集'
+  return d ? `${d.dataset_name} · ${shortId(d.dataset_version_id)}` : '暂无数据集'
 })
 
 // ---------- KPI ----------
@@ -55,8 +57,8 @@ const COUNT_ROWS: { key: string; label: string }[] = [
   { key: 'spans', label: 'Trace Span' },
   { key: 'events', label: '事件' },
   { key: 'entities', label: '实体' },
-  { key: 'knowledge_documents', label: '知识文档' },
-  { key: 'quality_issues', label: '质量问题' },
+  { key: 'knowledge_documents', label: '知识文档（全局）' },
+  { key: 'quality_issues', label: '质量问题（全局）' },
 ]
 
 const assetOption = computed<EChartsOption>(() => {
@@ -71,7 +73,7 @@ const assetOption = computed<EChartsOption>(() => {
       {
         type: 'bar',
         barMaxWidth: 18,
-        data: rows.map((r) => counts[r.key] ?? 0),
+        data: rows.map((r) => counts[r.key] ?? '-'),
         itemStyle: {
           borderRadius: [0, 4, 4, 0],
           color: verticalGradient('rgba(34,211,238,.95)', 'rgba(168,85,247,.25)'),
@@ -84,6 +86,7 @@ const assetOption = computed<EChartsOption>(() => {
 
 // ---------- 图表：检测标签构成 ----------
 const labelCounts = computed(() => {
+  if (!detResults.value) return []
   let anomalous = 0
   let normal = 0
   for (const r of detResults.value) {
@@ -91,13 +94,13 @@ const labelCounts = computed(() => {
     else if (r.predicted_label === 'NORMAL') normal++
   }
   return [
-    { name: '异常', value: anomalous },
-    { name: '正常', value: normal },
+    { name: '异常', value: anomalous, itemStyle: { color: '#fb7185' } },
+    { name: '正常', value: normal, itemStyle: { color: '#22d3ee' } },
+    { name: '未判定', value: detResults.value.length - anomalous - normal, itemStyle: { color: '#94a3b8' } },
   ].filter((d) => d.value > 0)
 })
 
 const labelOption = computed<EChartsOption>(() => ({
-  color: ['#fb7185', '#22d3ee'],
   tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
   legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
   series: [
@@ -124,7 +127,7 @@ const evalRows = computed(() => {
     { label: 'F1', value: typeof m.f1 === 'number' ? m.f1 : null },
     { label: 'AUC-ROC', value: typeof m.auc_roc === 'number' ? m.auc_roc : null },
   ]
-  return rows
+  return rows.filter((row): row is { label: string; value: number } => Number.isFinite(row.value))
 })
 
 const evalOption = computed<EChartsOption>(() => ({
@@ -140,7 +143,7 @@ const evalOption = computed<EChartsOption>(() => ({
     {
       type: 'bar',
       barMaxWidth: 18,
-      data: [...evalRows.value].reverse().map((r) => r.value ?? 0),
+      data: [...evalRows.value].reverse().map((r) => r.value),
       itemStyle: {
         borderRadius: [0, 4, 4, 0],
         color: verticalGradient('rgba(52,211,153,.95)', 'rgba(34,211,238,.2)'),
@@ -252,9 +255,9 @@ const latestRows = computed(() => {
   const latest = summary.value?.latest
   if (!latest) return []
   return [
-    { label: '检测运行', id: latest.detection?.detection_run_id ?? null, at: latest.detection?.started_at ?? latest.detection?.finished_at ?? null, extra: latest.detection?.detector_key ?? null },
-    { label: '关联运行', id: latest.correlation?.correlation_run_id ?? null, at: latest.correlation?.created_at ?? null, extra: latest.correlation?.result_summary?.candidates != null ? `候选 ${latest.correlation.result_summary.candidates}` : null },
-    { label: '诊断运行', id: latest.diagnosis?.diagnosis_run_id ?? null, at: latest.diagnosis?.created_at ?? null, extra: latest.diagnosis?.status ?? null },
+    { label: '检测运行', page: 'detection', id: latest.detection?.detection_run_id ?? null, at: latest.detection?.started_at ?? latest.detection?.finished_at ?? null, extra: latest.detection?.detector_key ?? null },
+    { label: '关联运行', page: 'correlation', id: latest.correlation?.correlation_run_id ?? null, at: latest.correlation?.created_at ?? null, extra: latest.correlation?.result_summary?.candidates != null ? `候选 ${latest.correlation.result_summary.candidates}` : null },
+    { label: '诊断运行', page: 'diagnosis', id: latest.diagnosis?.diagnosis_run_id ?? null, at: latest.diagnosis?.created_at ?? null, extra: latest.diagnosis?.status ?? null },
   ]
 })
 
@@ -266,12 +269,17 @@ function fmtTime(v: string | null): string {
 
 // ---------- 加载 ----------
 async function loadAll(silent = false) {
-  if (loading.value) return
+  if (silent && loading.value) return
+  const token = ++loadToken
+  const datasetId = selectedDataset.value
   loading.value = true
   if (!silent) error.value = ''
   try {
-    const s = await getOverviewSummary(selectedDataset.value || undefined)
-    summary.value = s
+    const s = await getOverviewSummary(datasetId || undefined)
+    if (token !== loadToken) return
+    if (datasetId && s.dataset?.dataset_version_id !== datasetId) {
+      throw new Error('找不到所选数据集，请重新选择。')
+    }
     const detRunId = s.latest.detection?.detection_run_id
     const corrRunId = s.latest.correlation?.correlation_run_id
     const [heat, results, corr] = await Promise.all([
@@ -279,15 +287,21 @@ async function loadAll(silent = false) {
       detRunId ? getRunResults(detRunId).catch(() => null) : Promise.resolve(null),
       corrRunId ? getCorrelationRun(corrRunId).catch(() => null) : Promise.resolve(null),
     ])
+    if (token !== loadToken) return
+    // 汇总和明细一起更新，避免同一屏同时展示两次运行。
+    summary.value = s
     heatmap.value = heat
-    detResults.value = results?.items ?? []
+    detResults.value = results?.items ?? null
     corrDetail.value = corr
+    error.value = ''
     updatedAt.value = new Date()
-    countdown.value = REFRESH_SECONDS
   } catch (e: unknown) {
-    error.value = (e as Error).message
+    if (token === loadToken) error.value = (e as Error).message
   } finally {
-    loading.value = false
+    if (token === loadToken) {
+      countdown.value = REFRESH_SECONDS
+      loading.value = false
+    }
   }
 }
 
@@ -301,6 +315,11 @@ async function loadDatasets() {
 }
 
 function onDatasetChange() {
+  summary.value = null
+  heatmap.value = null
+  detResults.value = null
+  corrDetail.value = null
+  updatedAt.value = null
   void loadAll()
 }
 
@@ -308,6 +327,7 @@ function startTicker() {
   stopTicker()
   countdown.value = REFRESH_SECONDS
   ticker = window.setInterval(() => {
+    if (loading.value) return
     countdown.value -= 1
     if (countdown.value <= 0) {
       void loadAll(true)
@@ -322,13 +342,16 @@ function stopTicker() {
   }
 }
 
-onMounted(async () => {
-  await loadDatasets()
-  await loadAll()
+onMounted(() => {
+  void loadDatasets()
+  void loadAll()
   startTicker()
 })
 
-onUnmounted(stopTicker)
+onUnmounted(() => {
+  ++loadToken
+  stopTicker()
+})
 </script>
 
 <template>
@@ -344,7 +367,7 @@ onUnmounted(stopTicker)
         <label class="ov-select">
           <span>数据集</span>
           <select v-model="selectedDataset" @change="onDatasetChange" :disabled="loading">
-            <option value="">全部数据集</option>
+            <option value="">最新数据集</option>
             <option v-for="d in datasets" :key="d.dataset_version_id" :value="d.dataset_version_id">
               {{ d.dataset_name }} · {{ shortId(d.dataset_version_id) }}
             </option>
@@ -355,7 +378,7 @@ onUnmounted(stopTicker)
         </button>
         <div class="ov-clock">
           <span class="ov-clock-dot"></span>
-          <span>{{ countdown }}s 后刷新</span>
+          <span>{{ loading ? '刷新中…' : countdown + 's 后刷新' }}</span>
         </div>
       </div>
     </header>
@@ -369,11 +392,11 @@ onUnmounted(stopTicker)
         <div class="kpi-value" :class="kpiTone(k)">{{ fmtKpi(k) }}</div>
         <div class="kpi-hint">{{ k.hint || '—' }}</div>
       </div>
-      <div v-if="!summary" class="kpi-tile kpi-skeleton">加载中…</div>
+      <div v-if="!summary" class="kpi-tile kpi-skeleton">{{ loading ? '加载中…' : '暂无总览数据' }}</div>
     </div>
 
     <!-- 图表网格 -->
-    <div class="screen-grid">
+    <div v-if="summary" class="screen-grid">
       <div class="hud-card span-4">
         <div class="hud-head">
           <h3>数据资产规模</h3>
@@ -385,20 +408,21 @@ onUnmounted(stopTicker)
       <div class="hud-card span-3">
         <div class="hud-head">
           <h3>检测标签构成</h3>
-          <span class="hud-tag">{{ detResults.length }} 条结果</span>
+          <span v-if="detResults" class="hud-tag">{{ detResults.length }} 条结果</span>
         </div>
         <BaseChart v-if="labelCounts.length" :option="labelOption" :height="250" />
-        <div v-else class="chart-empty">暂无检测结果</div>
+        <div v-else class="chart-empty">{{ summary.latest.detection && !detResults ? '检测结果加载失败' : '暂无检测结果' }}</div>
       </div>
 
       <div class="hud-card span-5">
         <div class="hud-head">
           <h3>检测离线评价</h3>
-          <span class="hud-tag">{{ summary?.detection_evaluation ? '已评价' : '待评价' }}</span>
+          <span class="hud-tag">{{ summary.detection_evaluation ? '已评价' : summary.latest.detection ? '待评价' : '暂无检测运行' }}</span>
         </div>
         <BaseChart v-if="evalRows.length" :option="evalOption" :height="250" />
-        <div v-else class="chart-empty">该运行尚未写入离线评价</div>
-        <p class="hud-note">单场景合成数据；Recall=1.0 因整体判异常，AUC=1.0 不可外推。</p>
+        <div v-else-if="summary.detection_evaluation" class="chart-empty">本次评价未提供可展示的分数</div>
+        <div v-else class="chart-empty">{{ summary.latest.detection ? '该运行尚未写入离线评价' : '暂无检测运行' }}</div>
+        <p v-if="detMetrics" class="hud-note">{{ evaluationNote(detMetrics) }}</p>
       </div>
 
       <div class="hud-card span-7">
@@ -412,29 +436,32 @@ onUnmounted(stopTicker)
           :height="300"
           :loading="loading"
         />
-        <div v-else class="chart-empty">暂无可用的异常分数矩阵</div>
+        <div v-else class="chart-empty">{{ summary.latest.detection && !heatmap ? '异常分数矩阵加载失败' : '暂无可用的异常分数矩阵' }}</div>
       </div>
 
       <div class="hud-card span-5">
         <div class="hud-head">
           <h3>根因候选 Top5</h3>
-          <span class="hud-tag">{{ corrDetail ? '最新关联运行' : '暂无关联运行' }}</span>
+          <span class="hud-tag">{{ summary.latest.correlation ? '最新关联运行' : '暂无关联运行' }}</span>
         </div>
         <BaseChart v-if="rootCandidates.length" :option="rootCauseOption" :height="300" />
-        <div v-else class="chart-empty">暂无根因候选</div>
+        <div v-else class="chart-empty">{{ summary.latest.correlation && !corrDetail ? '根因候选加载失败' : '暂无根因候选' }}</div>
       </div>
     </div>
 
     <!-- 最新运行 -->
-    <div class="hud-card">
+    <div v-if="summary" class="hud-card">
       <div class="hud-head">
-        <h3>全链路最新运行</h3>
+        <h3>各阶段最新运行</h3>
         <span class="hud-tag">{{ updatedAt ? '更新于 ' + updatedAt.toLocaleTimeString() : '—' }}</span>
       </div>
       <div class="run-strip">
         <div v-for="r in latestRows" :key="r.label" class="run-chip">
-          <div class="run-chip-label">{{ r.label }}</div>
-          <div class="run-chip-id mono">{{ r.id ? shortId(r.id) : '—' }}</div>
+          <div class="run-chip-label">
+            {{ r.label }}
+            <RouterLink v-if="r.id" :to="{ name: r.page, query: { run: r.id } }" :aria-label="'查看' + r.label + '详情'">查看详情 →</RouterLink>
+          </div>
+          <div class="run-chip-id mono" :title="r.id ?? undefined">{{ r.id ? shortId(r.id) : '—' }}</div>
           <div class="run-chip-meta">
             <span>{{ r.extra || '—' }}</span>
             <span class="muted">{{ fmtTime(r.at) }}</span>
@@ -700,16 +727,22 @@ onUnmounted(stopTicker)
   padding: 8px 0 2px;
 }
 .run-chip {
+  position: relative;
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(5, 10, 20, 0.55);
   border: 1px solid rgba(148, 163, 184, 0.14);
 }
 .run-chip-label {
+  display: flex;
+  justify-content: space-between;
   font-size: 11px;
   color: #8ea0bd;
   letter-spacing: 0.8px;
 }
+.run-chip-label a { font-size: 12px; text-decoration: none; }
+.run-chip-label a::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
+.run-chip-label a:is(:hover, :focus-visible)::after { outline: 1px solid var(--accent-cyan); }
 .run-chip-id {
   margin-top: 4px;
   font-size: 14px;

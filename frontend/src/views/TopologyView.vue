@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import cytoscape from 'cytoscape'
 import BaseChart from '../components/BaseChart.vue'
 import type { EChartsOption } from '../utils/chartTheme'
-import { http } from '../api/client'
+import { authHeaders, http } from '../api/client'
 import {
   buildGraph,
   listDatasets,
@@ -44,8 +44,14 @@ const building = ref(false)
 const buildStatus = ref('')
 
 const entityLabels = ref<Map<string, string>>(new Map())
-const anomalousIds = ref<Set<string>>(new Set())
 const detectionResults = ref<Map<string, DetectionResult>>(new Map())
+const anomalousIds = computed(() => {
+  const ids = new Set<string>()
+  for (const [id, result] of detectionResults.value) {
+    if (result.predicted_label === 'ANOMALOUS') ids.add(id)
+  }
+  return ids
+})
 
 interface SelectedNode {
   entity_id: string | null
@@ -65,6 +71,9 @@ const cyContainer = ref<HTMLDivElement | null>(null)
 let cy: cytoscape.Core | null = null
 let pollTimer: number | null = null
 let pulseTimer: number | null = null
+let pulseReset: number | null = null
+let graphToken = 0
+let runToken = 0
 
 function stopPolling() {
   if (pollTimer !== null) {
@@ -75,6 +84,10 @@ function stopPolling() {
 
 /** 异常节点红移脉冲：周期放大/回缩外发光边框。 */
 function stopPulse() {
+  if (pulseReset !== null) {
+    clearTimeout(pulseReset)
+    pulseReset = null
+  }
   if (pulseTimer !== null) {
     clearInterval(pulseTimer)
     pulseTimer = null
@@ -82,7 +95,6 @@ function stopPulse() {
 }
 
 function startPulse() {
-  stopPulse()
   pulseTimer = window.setInterval(() => {
     if (!cy) return
     const nodes = cy.nodes('.anomaly')
@@ -91,7 +103,8 @@ function startPulse() {
       { style: { 'border-width': 13, 'border-opacity': 0.45 } },
       { duration: 850 },
     )
-    window.setTimeout(() => {
+    pulseReset = window.setTimeout(() => {
+      pulseReset = null
       if (!cy) return
       nodes.animate({ style: { 'border-width': 5, 'border-opacity': 1 } }, { duration: 850 })
     }, 850)
@@ -111,6 +124,8 @@ function destroyCy() {
 }
 
 onUnmounted(() => {
+  ++graphToken
+  ++runToken
   stopPolling()
   destroyCy()
 })
@@ -147,7 +162,7 @@ async function loadDetectionRuns() {
 async function fetchGraph(
   id: string,
 ): Promise<{ found: false } | { found: true; data: GraphSnapshot }> {
-  const res = await fetch(`${BASE}/api/datasets/${id}/graph`)
+  const res = await fetch(`${BASE}/api/datasets/${id}/graph`, { headers: authHeaders() })
   if (res.status === 404) {
     const body = (await res.json().catch(() => ({}))) as GraphErrorBody
     if (body.error?.error_code === 'GRAPH_NOT_FOUND') return { found: false }
@@ -212,16 +227,14 @@ function buildElements(): cytoscape.ElementDefinition[] {
 
 function applyHighlight() {
   if (!cy) return
-  cy.nodes().removeClass('anomaly')
-  if (!anomalousIds.value.size) {
-    stopPulse()
-    return
-  }
-  anomalousIds.value.forEach((id) => {
-    const node = cy!.getElementById(id)
-    if (node.length) node.addClass('anomaly')
+  stopPulse()
+  cy.nodes('.anomaly').stop(true, false).removeStyle('border-width border-opacity')
+  cy.nodes().forEach((node) => {
+    const id = node.id()
+    node.toggleClass('anomaly', anomalousIds.value.has(id))
+    node.toggleClass('unassessed', !detectionResults.value.has(id))
   })
-  startPulse()
+  if (anomalousIds.value.size) startPulse()
 }
 
 function bindCyEvents() {
@@ -319,15 +332,16 @@ const edgeDetail = computed(() => {
 /** 拓扑节点状态构成（星图右侧环图）。 */
 const nodeStatusCounts = computed(() => {
   const total = graph.value?.nodes.length ?? 0
-  const anomaly = Math.min(total, anomalousIds.value.size)
+  const anomaly = anomalousIds.value.size
+  const assessed = detectionResults.value.size
   return [
-    { name: '异常节点', value: anomaly },
-    { name: '正常节点', value: Math.max(0, total - anomaly) },
+    { name: '异常节点', value: anomaly, itemStyle: { color: '#fb7185' } },
+    { name: '正常节点', value: assessed - anomaly, itemStyle: { color: '#22d3ee' } },
+    { name: '未判定', value: total - assessed, itemStyle: { color: '#94a3b8' } },
   ].filter((d) => d.value > 0)
 })
 
 const statusOption = computed<EChartsOption>(() => ({
-  color: ['#fb7185', '#22d3ee'],
   tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
   legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
   series: [
@@ -342,10 +356,11 @@ const statusOption = computed<EChartsOption>(() => ({
   ],
 }))
 
-async function renderCytoscape() {
+async function renderCytoscape(token: number) {
   // loadGraph 已先将 graphLoading 置 false，图面板（含 .cy-canvas）此时已挂载；
   // 再 nextTick 确保模板 ref 绑定完成后创建 cytoscape 实例。
   await nextTick()
+  if (token !== graphToken) return
   destroyCy()
   cyError.value = ''
   const el = cyContainer.value
@@ -378,6 +393,14 @@ async function renderCytoscape() {
             'outline-color': '#22d3ee',
             'outline-opacity': 0.22,
             'z-index': 1,
+          },
+        },
+        {
+          selector: 'node.unassessed',
+          style: {
+            'background-color': '#64748b',
+            'border-color': '#94a3b8',
+            'outline-color': '#94a3b8',
           },
         },
         {
@@ -451,49 +474,54 @@ async function renderCytoscape() {
 }
 
 async function loadGraph() {
+  const token = ++graphToken
+  ++runToken
   const id = selectedDatasetId.value
+  stopPolling()
+  building.value = false
+  buildStatus.value = ''
+  graphLoading.value = !!id
   graphNotFound.value = false
   graphError.value = ''
   cyError.value = ''
-  anomalousIds.value = new Set()
   detectionResults.value = new Map()
   selectedRunId.value = ''
   clearSelection()
   destroyCy()
   graph.value = null
   if (!id) return
-  graphLoading.value = true
-  stopPolling()
   try {
     const res = await fetchGraph(id)
+    if (token !== graphToken) return
     if (!res.found) {
       graphNotFound.value = true
       return
     }
+    const labels = await loadEntityLabels(id)
+    if (token !== graphToken) return
+    entityLabels.value = labels
     graph.value = res.data
     graphLoading.value = false // 先结束加载态，使 v-else-if="graph" 图面板（含 .cy-canvas）挂载，再渲染画布
-    entityLabels.value = await loadEntityLabels(id)
-    await renderCytoscape()
+    await renderCytoscape(token)
   } catch (e) {
-    graphError.value = (e as Error).message
+    if (token === graphToken) graphError.value = (e as Error).message
   } finally {
-    graphLoading.value = false
+    if (token === graphToken) graphLoading.value = false
   }
 }
 
 function pollTask(taskId: string) {
   stopPolling()
   buildStatus.value = '图构建任务运行中…'
-  pollTimer = window.setInterval(async () => {
+  const timer = window.setInterval(async () => {
     try {
       const t: TaskRun = await getTask(taskId)
+      if (timer !== pollTimer) return
       if (TERMINAL.has(t.status)) {
         stopPolling()
         building.value = false
         if (t.status === 'SUCCEEDED' || t.status === 'PARTIAL_SUCCEEDED') {
-          buildStatus.value = '构建完成，正在刷新拓扑…'
           await loadGraph()
-          buildStatus.value = ''
         } else if (t.status === 'FAILED') {
           buildStatus.value = ''
           graphError.value = t.error_summary || '图构建任务失败'
@@ -503,24 +531,29 @@ function pollTask(taskId: string) {
         }
       }
     } catch (e) {
+      if (timer !== pollTimer) return
       stopPolling()
       building.value = false
       buildStatus.value = ''
       graphError.value = (e as Error).message
     }
   }, 1000)
+  pollTimer = timer
 }
 
 async function onBuildGraph() {
   const id = selectedDatasetId.value
   if (!id || building.value) return
+  const token = graphToken
   building.value = true
   buildStatus.value = '已触发图构建…'
   graphError.value = ''
   try {
     const created = await buildGraph(id)
+    if (token !== graphToken) return
     pollTask(created.task.task_id)
   } catch (e) {
+    if (token !== graphToken) return
     building.value = false
     buildStatus.value = ''
     graphError.value = (e as Error).message
@@ -533,30 +566,40 @@ function onDatasetChange(id: string) {
 }
 
 async function onSelectRun(runId: string) {
+  const token = ++runToken
+  const snapshot = graph.value
   selectedRunId.value = runId
-  const map = new Map<string, DetectionResult>()
-  const ids = new Set<string>()
-  detectionResults.value = map
-  anomalousIds.value = ids
+  graphError.value = ''
+  detectionResults.value = new Map()
   applyHighlight()
-  if (!runId) return
+  if (!runId || !snapshot) return
   try {
     const res = await getRunResults(runId)
+    if (token !== runToken || snapshot !== graph.value) return
+    const nodeIds = new Set(snapshot.nodes.map((node) => node.entity_id))
+    const byNode = new Map<string, DetectionResult>()
     for (const r of res.items) {
-      if (r.subject_id) map.set(r.subject_id, r)
-      if (r.predicted_label === 'ANOMALOUS' && r.subject_id) {
-        ids.add(r.subject_id)
-      }
+      if (!r.subject_id || !nodeIds.has(r.subject_id)) continue
+      if (r.predicted_label !== 'ANOMALOUS' && r.predicted_label !== 'NORMAL') continue
+      // 任一窗口异常即高亮，详情展示异常窗口中分数最高的一条。
+      const previous = byNode.get(r.subject_id)
+      if (previous?.predicted_label === 'ANOMALOUS' && r.predicted_label !== 'ANOMALOUS') continue
+      if (previous?.predicted_label === r.predicted_label &&
+          (previous.anomaly_score ?? -Infinity) >= (r.anomaly_score ?? -Infinity)) continue
+      byNode.set(r.subject_id, r)
     }
+    detectionResults.value = byNode
     applyHighlight()
   } catch (e) {
+    if (token !== runToken || snapshot !== graph.value) return
     graphError.value = (e as Error).message
   }
 }
 
 onMounted(async () => {
+  const token = graphToken
   await Promise.all([loadDatasets(), loadDetectionRuns()])
-  if (selectedDatasetId.value) {
+  if (token === graphToken && selectedDatasetId.value) {
     await loadGraph()
   }
 })
@@ -626,6 +669,7 @@ onMounted(async () => {
           <BaseChart v-if="nodeStatusCounts.length" :option="statusOption" :height="200" />
           <div v-else class="chart-empty">暂无节点</div>
           <div class="legend">
+            <span class="legend-item"><i class="dot dot-unassessed"></i>未判定</span>
             <span class="legend-item"><i class="dot dot-normal"></i>正常节点</span>
             <span class="legend-item"><i class="dot dot-anomaly"></i>异常节点（红移脉冲）</span>
             <span class="legend-item"><i class="dot dot-selected"></i>选中节点/边（金框）</span>
@@ -637,7 +681,8 @@ onMounted(async () => {
         <template v-if="nodeDetail">
           <div class="detail-head">
             <h4>节点详情</h4>
-            <span :class="['badge', nodeDetail.isAnomaly ? 'badge-red' : 'badge-green']">
+            <span v-if="!nodeDetail.detection" class="badge">未判定</span>
+            <span v-else :class="['badge', nodeDetail.isAnomaly ? 'badge-red' : 'badge-green']">
               {{ nodeDetail.isAnomaly ? '异常' : '正常' }}
             </span>
           </div>
@@ -645,6 +690,7 @@ onMounted(async () => {
           <div class="kv"><span class="k">节点类型</span><span>{{ nodeDetail.node_type || '—' }}</span></div>
           <div class="kv"><span class="k">内部 ID</span><span class="mono">{{ nodeDetail.entity_id || '—' }}</span></div>
           <template v-if="nodeDetail.detection">
+            <p class="muted">任一时间窗异常即标为异常。下方显示该标签下异常分数最高的时间窗。</p>
             <div class="kv"><span class="k">预测标签</span><span>{{ nodeDetail.detection.predicted_label || '—' }}</span></div>
             <div class="kv"><span class="k">原始分数</span><span>{{ nodeDetail.detection.raw_score ?? '—' }}</span></div>
             <div class="kv"><span class="k">异常分数</span><span>{{ nodeDetail.detection.anomaly_score ?? '—' }}</span></div>
@@ -715,6 +761,7 @@ onMounted(async () => {
 .topo-side .legend { flex-direction: column; gap: 8px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #67e8f9; background: #0e7490; }
+.dot-unassessed { background: #64748b; border-color: #94a3b8; }
 .dot-anomaly { background: #fb7185; border-color: #fecdd3; border-width: 3px; }
 .dot-selected { background: #fbbf24; border-color: #fde68a; border-width: 3px; }
 .err-panel { background: #fef2f2; border-color: #fecaca; }

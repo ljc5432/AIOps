@@ -3,7 +3,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import BaseChart from '../components/BaseChart.vue'
 import { verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import { listDatasets, type DatasetVersion } from '../api/datasets'
-import { getTask, type TaskRun } from '../api/tasks'
+import type { TaskRun } from '../api/tasks'
+import { taskRunId, useTaskPolling } from '../utils/taskPolling'
 import {
   createRun,
   getRunResults,
@@ -14,74 +15,74 @@ import {
   type Detector,
 } from '../api/detection'
 import { shortId } from '../utils/format'
-
-const TERMINAL = new Set(['SUCCEEDED', 'PARTIAL_SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT'])
+import { useRunLink } from '../utils/useRunLink'
 
 const detectors = ref<Detector[]>([])
 const datasets = ref<DatasetVersion[]>([])
 const runs = ref<DetectionRun[]>([])
 const results = ref<DetectionResult[]>([])
 const resultsTotal = ref(0)
+const visibleRows = ref(100)
 const selectedRunId = ref<string | null>(null)
+const requestedRun = useRunLink(selectedRunId, onSelectRun)
 const labelFilter = ref('')
 
 const selectedDataset = ref('')
 const selectedDetector = ref('')
-const creating = ref(false)
-const error = ref('')
-let timer: number | null = null
+const { creating, createError: error, submit } = useTaskPolling('检测', onCompleted)
+const resultsError = ref('')
+const loadingResults = ref(false)
+let taskVersion = 0
+let resultsVersion = 0
 
-function stopPolling() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
-  }
-}
-
-onUnmounted(stopPolling)
+onUnmounted(() => {
+  taskVersion++
+  resultsVersion++
+})
 
 async function loadAll() {
+  const version = taskVersion
   try {
     const [d, ds, rs] = await Promise.all([listDetectors(), listDatasets(), listRuns()])
+    if (version !== taskVersion) return
     detectors.value = d
     datasets.value = ds.items
     runs.value = rs.items
     if (!selectedDetector.value && d.length) selectedDetector.value = d[0].detector_key
     if (!selectedDataset.value && ds.items.length) selectedDataset.value = ds.items[0].dataset_version_id
-    if (!selectedRunId.value && rs.items.length) {
-      // 默认选中最新一次运行，让量化图表首屏即有数据
-      await onSelectRun(rs.items[0].detection_run_id)
+    if (!selectedRunId.value) {
+      const id = requestedRun() ?? rs.items[0]?.detection_run_id
+      if (id) await onSelectRun(id)
     }
   } catch (e: unknown) {
-    error.value = (e as Error).message
+    if (version === taskVersion) error.value = (e as Error).message
   }
 }
 
-async function onCreate() {
+function onCreate() {
   if (!selectedDataset.value) {
     error.value = '请先选择数据集'
     return
   }
-  creating.value = true
-  error.value = ''
-  stopPolling()
-  try {
-    const task: TaskRun = await createRun({
+  return submit(() => {
+    taskVersion++
+    return createRun({
       dataset_version_id: selectedDataset.value,
       detector_key: selectedDetector.value || undefined,
     })
-    timer = window.setInterval(async () => {
-      const t = await getTask(task.task_id)
-      if (TERMINAL.has(t.status)) {
-        stopPolling()
-        creating.value = false
-        await loadAll()
-      }
-    }, 1000)
-  } catch (e: unknown) {
-    creating.value = false
-    error.value = (e as Error).message
-  }
+  })
+}
+
+async function onCompleted(task: TaskRun) {
+  const version = taskVersion
+  const selection = resultsVersion
+  const rs = await listRuns()
+  if (version !== taskVersion) return
+  runs.value = rs.items
+  if (selection !== resultsVersion) return
+  const id = taskRunId(task, rs.items, 'detection_run_id')
+  if (id) await onSelectRun(id)
+  else error.value = '检测已完成，但未找到本次任务对应的检测运行。'
 }
 
 async function onSelectRun(runId: string) {
@@ -91,12 +92,21 @@ async function onSelectRun(runId: string) {
 }
 
 async function loadResults(runId: string) {
+  const version = ++resultsVersion
+  visibleRows.value = 100
+  results.value = []
+  resultsTotal.value = 0
+  resultsError.value = ''
+  loadingResults.value = true
   try {
     const resp = await getRunResults(runId, { predicted_label: labelFilter.value || undefined })
+    if (version !== resultsVersion) return
     results.value = resp.items
     resultsTotal.value = resp.total
   } catch (e: unknown) {
-    error.value = (e as Error).message
+    if (version === resultsVersion) resultsError.value = (e as Error).message
+  } finally {
+    if (version === resultsVersion) loadingResults.value = false
   }
 }
 
@@ -323,7 +333,9 @@ onMounted(loadAll)
             <td :title="r.dataset_version_id ?? undefined">{{ datasetName(r.dataset_version_id) }}</td>
             <td>{{ fmtSummary(r.result_summary) }}</td>
             <td>
-              <button @click="onSelectRun(r.detection_run_id)">查看结果</button>
+              <button :aria-pressed="selectedRunId === r.detection_run_id" @click="onSelectRun(r.detection_run_id)">
+                {{ selectedRunId === r.detection_run_id ? '当前结果' : '查看结果' }}
+              </button>
             </td>
           </tr>
         </tbody>
@@ -389,7 +401,9 @@ onMounted(loadAll)
           <option value="NORMAL">正常</option>
         </select>
       </label>
-      <table v-if="results.length" class="tbl">
+      <p v-if="loadingResults">正在加载检测结果…</p>
+      <p v-else-if="resultsError" class="err">{{ resultsError }}</p>
+      <table v-else-if="results.length" class="tbl">
         <thead>
           <tr>
             <th>检测对象</th>
@@ -399,7 +413,7 @@ onMounted(loadAll)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="it in results" :key="it.detection_result_id">
+          <tr v-for="it in results.slice(0, visibleRows)" :key="it.detection_result_id">
             <td :title="it.subject_id">{{ entityLabel(it) }}</td>
             <td class="mono">{{ it.start_time }}</td>
             <td class="mono">{{ fmt(it.anomaly_score) }}</td>
@@ -412,6 +426,7 @@ onMounted(loadAll)
         </tbody>
       </table>
       <p v-else>无结果</p>
+      <button v-if="results.length > visibleRows" @click="visibleRows += 100">显示更多（已显示 {{ visibleRows }} 条）</button>
     </div>
   </section>
 </template>

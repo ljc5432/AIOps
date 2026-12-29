@@ -81,3 +81,7 @@ FastAPI · SQLAlchemy 2.x · Celery · Vue 3 · Vite · TypeScript · MySQL 8 ·
 ## 开发注意事项
 
 - **Vite 配置文件优先级（重要）**：`frontend/` 下同时存在 `vite.config.ts`（源文件）与 `vite.config.js`（编译产物）。Vite 加载配置时 **`.js` 的优先级高于 `.ts`**，因此只修改 `vite.config.ts` 不会生效，必须同步修改 `vite.config.js`。典型场景：调整本地 dev server 的 `/api` 代理目标地址时，两个文件都要改，否则代理仍指向旧地址（表现为 dev 模式 `/api` 请求 `ECONNREFUSED` 或 500）。
+
+## GitHub 托管与部署
+
+请见 [GitHub 托管与部署说明](docs/GITHUB_DEPLOYMENT.md)。

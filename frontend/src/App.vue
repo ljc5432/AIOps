@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { clearToken } from './api/client'
+import { navigationIssue } from './router'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,7 +23,15 @@ function logout() {
 
 <template>
   <div class="app">
-    <RouterView v-if="isLogin" />
+    <main v-if="navigationIssue" class="content connection" role="alert">
+      <div class="panel">
+        <h2>暂时无法打开页面</h2>
+        <p>{{ navigationIssue.message }}</p>
+        <p>本机演示请确认启动窗口已提示就绪，并使用窗口显示的地址。</p>
+        <a :href="navigationIssue.href">重新加载此页</a>
+      </div>
+    </main>
+    <RouterView v-else-if="isLogin" />
     <template v-else>
       <header class="nav">
         <h1>AIOps 智能故障诊断平台</h1>
@@ -53,6 +62,14 @@ function logout() {
 </template>
 
 <style scoped>
+.connection {
+  max-width: 620px;
+  margin: 12vh auto 0;
+  line-height: 1.7;
+}
+.connection h2 { margin-top: 0; }
+.connection p { color: var(--text-2); }
+.connection a { display: inline-block; padding: 6px 0; }
 .user-box {
   display: flex;
   align-items: center;
