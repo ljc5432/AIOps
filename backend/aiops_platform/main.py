@@ -25,6 +25,7 @@ from .config import get_settings
 from .core.errors import register_exception_handlers
 from .core.logging import RequestIdMiddleware, setup_logging
 from .core.metrics import PrometheusMiddleware
+from .core.upload_limit import UploadLimitMiddleware
 from .db.migrate import run_migrations
 from .modules.knowledge.collection import (
     ensure_collection,
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
     # 后添加的中间件在外层：请求 ID 先建立上下文，再进入指标采集与业务路由
     app.add_middleware(PrometheusMiddleware)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(UploadLimitMiddleware)
     app.include_router(health.router)
     app.include_router(metrics.router)
     app.include_router(auth.router)

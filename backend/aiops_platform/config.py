@@ -24,6 +24,20 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_pool_recycle: int = 1800
+    db_pool_timeout: int = 5
+
+    task_backlog_global: int = 100
+    task_backlog_per_user: int = 60
+    task_backlog_per_type: int = 50
+    task_retry_after_seconds: int = 3
+    task_lease_seconds: int = 30
+    task_heartbeat_seconds: int = 5
+    task_max_attempts: int = 3
+    task_max_runtime_seconds: int = 600
+    task_republish_seconds: int = 30
+    task_publish_timeout_seconds: int = 2
+    upload_max_bytes: int = 64 * 1024 * 1024
+    ingestion_batch_size: int = 1000
 
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str = "redis://localhost:6379/1"
@@ -101,6 +115,23 @@ class Settings(BaseSettings):
             "task_track_started": True,
             "task_acks_late": True,
             "worker_prefetch_multiplier": 1,
+            "task_reject_on_worker_lost": True,
+            "worker_cancel_long_running_tasks_on_connection_loss": True,
+            "task_ignore_result": True,
+            "broker_connection_timeout": self.task_publish_timeout_seconds,
+            "broker_transport_options": {"socket_connect_timeout": self.task_publish_timeout_seconds,
+                                         "socket_timeout": self.task_publish_timeout_seconds},
+            "task_publish_retry": False,
+            "task_soft_time_limit": self.task_max_runtime_seconds,
+            "task_time_limit": self.task_max_runtime_seconds + self.task_lease_seconds,
+            "task_default_queue": "control",
+            "task_routes": {
+                "ingestion.run_data_ingestion": {"queue": "ingestion"},
+                "ingestion.run_graph_build": {"queue": "compute"},
+                "detection.run_detection": {"queue": "compute"},
+                "correlation.run_analysis": {"queue": "compute"},
+                "diagnosis.run_analysis": {"queue": "diagnosis"},
+            },
         }
 
 

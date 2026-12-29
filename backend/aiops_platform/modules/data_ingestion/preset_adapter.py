@@ -7,6 +7,8 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from ...db.session import persist
+
 from ...db.models_data import IngestionBatch
 from ..data_processing.entity_resolver import EntityResolver
 from ..data_processing.parsers import parse_csv, parse_file, parse_jsonl
@@ -64,7 +66,7 @@ def ingest_core_scenario(db: Session, dataset_version_id: str, base_dir: str | P
     topo = _read_json(base / "topology.json")
     rel_count = sz.ingest_topology(db, resolver, dataset_version_id, topo.get("edges", []))
 
-    db.commit()
+    persist(db)
     return {
         "dataset_version_id": dataset_version_id,
         "batch_id": batch.batch_id,
@@ -133,7 +135,7 @@ def ingest_rcaeval_case(
             labels.append({"label_type": "INJECT_TIME", "inject_time": case_meta["inject_time"]})
         gt_count = sz.write_ground_truth(db, resolver, dataset_version_id, labels)
 
-    db.commit()
+    persist(db)
     return {
         "dataset_version_id": dataset_version_id,
         "batch_id": batch.batch_id,

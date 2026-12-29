@@ -35,7 +35,7 @@ const evalLoading = ref(false)
 const detectionRuns = ref<DetectionRun[]>([])
 const detectionRunsLoading = ref(false)
 const selectedDetectionRun = ref('')
-const { creating, createError, submit } = useTaskPolling('关联', loadRuns)
+const { creating, createError, interrupted, submit } = useTaskPolling('关联', loadRuns)
 let listVersion = 0
 let detailVersion = 0
 onUnmounted(() => {
@@ -380,7 +380,7 @@ onMounted(() => {
           </select>
         </label>
         <button @click="onCreate" :disabled="creating || !selectedDetectionRun || !detectionRuns.length">
-          {{ creating ? '运行中…' : '触发关联' }}
+          {{ creating ? '运行中…' : interrupted ? '继续查询已受理任务' : '触发关联' }}
         </button>
         <span v-if="createError" class="err">{{ createError }}</span>
         <span v-else-if="creating" class="muted tip">已提交，运行中…</span>

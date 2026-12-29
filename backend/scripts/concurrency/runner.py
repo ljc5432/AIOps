@@ -118,7 +118,8 @@ async def preflight(client, config, allow_smoke):
     # Never copy arbitrary server response fields into a report.
     keys = ("mode", "db_pool_size", "db_max_overflow", "celery_eager", "sample_service_seconds",
             "worker_concurrency_declared", "worker_pool_declared", "server_os", "resource_profile", "schema_setup",
-            "external_llm", "ingress")
+            "external_llm", "ingress", "queue_profile", "task_backlog_global", "task_backlog_per_user",
+            "task_backlog_per_type", "task_lease_seconds", "task_heartbeat_seconds")
     return {key: info.get(key) for key in keys}
 
 
@@ -207,6 +208,11 @@ async def run_workload(client, config, blobs=None, dataset_id=None):
             response = await client.request(method, path, **kwargs)
             row["status_code"] = response.status_code
             row["outcome"] = classify(response.status_code, creates)
+            if response.status_code == 429:
+                try:
+                    row["retry_after_seconds"] = max(0, int(response.headers.get("Retry-After", "0")))
+                except ValueError:
+                    row["retry_after_seconds"] = 0
             if response.status_code in {200, 202}:
                 try:
                     body = response.json()
@@ -325,6 +331,7 @@ async def run_workload(client, config, blobs=None, dataset_id=None):
         "http_status_counts": dict(Counter(str(row["status_code"]) for row in primary)),
         "accepted_responses": len(accepted), "unique_accepted_tasks": len(tasks),
         "uncertain_submission_outcomes": len(uncertain),
+        "throttled_with_retry_after": sum(row.get("retry_after_seconds", 0) > 0 for row in primary if row["status_code"] == 429),
         "terminal_observed": len(completed), "succeeded_observed": len(succeeded),
         "outstanding_at_cutoff": len(tasks) - len(completed),
         "observed_task_states": dict(Counter(task.get("status", "UNKNOWN") for task in tasks.values())),
@@ -382,7 +389,7 @@ def code_state():
     digest = hashlib.sha256()
     for path in sorted((root / "backend/aiops_platform").rglob("*.py")):
         digest.update(path.relative_to(root).as_posix().encode())
-        digest.update(path.read_bytes())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return {"git_revision": revision, "git_dirty": dirty, "runner_sha256": sha256(Path(__file__)),
             "application_sha256": digest.hexdigest()}
 
@@ -421,6 +428,9 @@ async def execute_cli(args):
     async with httpx.AsyncClient(base_url=args.base_url, timeout=config["request_timeout_s"],
                                 limits=limits, trust_env=False, follow_redirects=False) as client:
         runtime = await preflight(client, config, args.allow_smoke)
+        info = (await client.get("/__bench__/info")).json()
+        if info.get("application_sha256") is not None and info["application_sha256"] != code_at_start["application_sha256"]:
+            raise ValueError("running application differs from the source being measured; rebuild/restart it")
         initial_state = {}
         for key, path in (("tasks", "/api/tasks"), ("datasets", "/api/datasets")):
             response = await client.get(path, params={"limit": 1})

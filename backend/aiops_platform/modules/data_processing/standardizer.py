@@ -6,8 +6,10 @@ logs/spans/events/topology 走轻量映射 + 实体解析（无强制质量阻�
 from datetime import datetime
 
 from sqlalchemy.orm import Session
+from sqlalchemy import insert
 
 from ...core.enums import MetricType
+from ...core.ids import new_time_ordered_id
 from ...db.models_data import (
     EventRecord,
     GroundTruthLabel,
@@ -60,6 +62,7 @@ def ingest_metrics(
     dataset_version_id: str,
     batch_id: str,
     raw_records: list[dict],
+    *, seen: set[str] | None = None, row_offset: int = 0,
 ) -> dict:
     """metrics 核心路径：布局识别 → 质量检查 → 写入。返回 {count, disposition, quality}。"""
     if is_wide_metrics(raw_records):
@@ -69,16 +72,18 @@ def ingest_metrics(
     else:
         canonical = _map_long_records(raw_records)
 
-    quality = run_quality_checks(canonical)
+    quality = run_quality_checks(canonical, seen=seen, row_offset=row_offset)
     _write_quality_issues(db, batch_id, quality["issues"])
 
     count = 0
+    pending = []
     for rec in quality["valid_records"]:
         ent_id = resolver.resolve(rec.get("entity_id"), rec.get("entity_type"))
         attrs = dict(rec.get("attributes") or {})
         if rec.get("event_time_raw") is not None:
             attrs.setdefault("source_timestamp_raw", str(rec["event_time_raw"]))
-        db.add(MetricRecord(
+        pending.append(dict(
+            record_id=new_time_ordered_id("mrec"),
             dataset_version_id=dataset_version_id,
             batch_id=batch_id,
             event_time=rec["event_time"],
@@ -92,6 +97,11 @@ def ingest_metrics(
             source_id=resolver.source_id,
         ))
         count += 1
+        if len(pending) >= 1000:
+            db.execute(insert(MetricRecord), pending)
+            pending.clear()
+    if pending:
+        db.execute(insert(MetricRecord), pending)
     db.flush()
     return {"count": count, "disposition": quality["disposition"], "quality": quality}
 

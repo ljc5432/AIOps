@@ -1,0 +1,1543 @@
+{
+  "schema_version": 1,
+  "synthetic_only": true,
+  "passed": true,
+  "contract": "benchmarks/ACCEPTANCE.md",
+  "code_changed": false,
+  "source_hash_convention": "relative path + Python source bytes, CRLF normalized to LF",
+  "code": {
+    "git_revision": "8bf216696ae828112a96b4dfb1e163e7eb9a72d7",
+    "git_dirty": true,
+    "runner_sha256": "ca9b4fbc62da4792f6790ad4655c55f9381ba2803e401af30bad12404089deca",
+    "application_sha256": "bb16bcb400090f1f0d0bf82d4058650f626b94d53706b1bb5c29a4bffbf8d54a"
+  },
+  "runtime": {
+    "benchmark_protocol": "aiops-concurrency-v1",
+    "mode": "mysql-redis-celery",
+    "db_pool_size": 8,
+    "db_max_overflow": 0,
+    "celery_eager": false,
+    "sample_service_seconds": 1,
+    "worker_concurrency_declared": "2",
+    "worker_pool_declared": "prefork",
+    "server_os": "Linux",
+    "resource_profile": "compose-cpu2-mem2g-per-app",
+    "schema_setup": "alembic",
+    "queue_profile": "control-ingestion-compute-diagnosis-v1",
+    "task_backlog_global": 100,
+    "task_backlog_per_user": 60,
+    "task_backlog_per_type": 50,
+    "task_lease_seconds": 30,
+    "task_heartbeat_seconds": 5,
+    "external_llm": false,
+    "ingress": "direct-api-no-nginx",
+    "application_sha256": "bb16bcb400090f1f0d0bf82d4058650f626b94d53706b1bb5c29a4bffbf8d54a"
+  },
+  "containers": {
+    "backend": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 2.0,
+      "memory_limit_bytes": 2147483648,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "maintenance": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "mysql": {
+      "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1073741824,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "redis": {
+      "image_id": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 268435456,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "task-metrics": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.25,
+      "memory_limit_bytes": 268435456,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 2.0,
+      "memory_limit_bytes": 2147483648,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-control": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-diagnosis": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-ingestion": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1073741824,
+      "oom_killed": false,
+      "restart_count": 0
+    }
+  },
+  "containers_after": {
+    "backend": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 2.0,
+      "memory_limit_bytes": 2147483648,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "maintenance": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "mysql": {
+      "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1073741824,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "redis": {
+      "image_id": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 268435456,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "task-metrics": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.25,
+      "memory_limit_bytes": 268435456,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 2.0,
+      "memory_limit_bytes": 2147483648,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-control": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-diagnosis": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    "worker-ingestion": {
+      "image_id": "sha256:3fbf85870a02b3f511adf0c6068000d2e6c41fb739894afa60c094b4ca96d760",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1073741824,
+      "oom_killed": false,
+      "restart_count": 0
+    }
+  },
+  "worker_pools": {
+    "ingestion": {
+      "implementation": "celery.concurrency.prefork:TaskPool",
+      "max_concurrency": 1,
+      "prefetch_count": 1
+    },
+    "compute": {
+      "implementation": "celery.concurrency.prefork:TaskPool",
+      "max_concurrency": 2,
+      "prefetch_count": 2
+    },
+    "diagnosis": {
+      "implementation": "celery.concurrency.prefork:TaskPool",
+      "max_concurrency": 1,
+      "prefetch_count": 1
+    },
+    "control": {
+      "implementation": "celery.concurrency.prefork:TaskPool",
+      "max_concurrency": 1,
+      "prefetch_count": 1
+    }
+  },
+  "database_settings": {
+    "innodb_buffer_pool_size": 268435456,
+    "innodb_flush_log_at_trx_commit": 1,
+    "innodb_io_capacity": 1000,
+    "sync_binlog": 1
+  },
+  "database_before": {
+    "Innodb_buffer_pool_read_requests": 33569742,
+    "Innodb_buffer_pool_reads": 113320,
+    "Innodb_buffer_pool_wait_free": 34811,
+    "Max_used_connections": 18,
+    "Threads_connected": 6,
+    "Threads_running": 2
+  },
+  "database_after": {
+    "Innodb_buffer_pool_read_requests": 85864467,
+    "Innodb_buffer_pool_reads": 137305,
+    "Innodb_buffer_pool_wait_free": 34811,
+    "Max_used_connections": 18,
+    "Threads_connected": 16,
+    "Threads_running": 2
+  },
+  "monitoring": {
+    "sample_count": 114,
+    "errors": 0,
+    "resource_peaks": {
+      "backend": {
+        "cpu_percent_sampled_max": 99.59,
+        "memory_bytes_sampled_max": 336383181
+      },
+      "maintenance": {
+        "cpu_percent_sampled_max": 9.32,
+        "memory_bytes_sampled_max": 213490074
+      },
+      "mysql": {
+        "cpu_percent_sampled_max": 69.67,
+        "memory_bytes_sampled_max": 834142208
+      },
+      "redis": {
+        "cpu_percent_sampled_max": 2.97,
+        "memory_bytes_sampled_max": 7569670
+      },
+      "task-metrics": {
+        "cpu_percent_sampled_max": 2.03,
+        "memory_bytes_sampled_max": 50688164
+      },
+      "worker": {
+        "cpu_percent_sampled_max": 152.57,
+        "memory_bytes_sampled_max": 461478298
+      },
+      "worker-control": {
+        "cpu_percent_sampled_max": 1.39,
+        "memory_bytes_sampled_max": 261409997
+      },
+      "worker-diagnosis": {
+        "cpu_percent_sampled_max": 0.84,
+        "memory_bytes_sampled_max": 238551040
+      },
+      "worker-ingestion": {
+        "cpu_percent_sampled_max": 49.42,
+        "memory_bytes_sampled_max": 395732582
+      }
+    }
+  },
+  "functional": {
+    "isolation_level": "REPEATABLE READ",
+    "mysql_atomic_admission": {
+      "accepted": 3,
+      "limit": 3,
+      "rejected": 9,
+      "simultaneous_requests": 12
+    },
+    "mysql_concurrent_duplicate_requests": {
+      "requests": 12,
+      "unique_tasks": 1
+    },
+    "mysql_stale_business_fencing": {
+      "committed_outputs": 1,
+      "stale_commit_rejected": true,
+      "winning_attempt": 2
+    },
+    "http_key_conflict_status": 409,
+    "same_name_uploads": {
+      "distinct_files": 2,
+      "distinct_digests": 2,
+      "rows_each": 180,
+      "retry_reuses_task": true
+    },
+    "passed": true
+  },
+  "loads": {
+    "duplicates": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 200,
+        "sent_primary": 200,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "accepted": 200
+        },
+        "http_status_counts": {
+          "202": 200
+        },
+        "accepted_responses": 200,
+        "unique_accepted_tasks": 1,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 1,
+        "succeeded_observed": 1,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {
+          "SUCCEEDED": 1
+        },
+        "load_wall_s": 5.004941399998643,
+        "total_wall_s": 5.005014999998821,
+        "configured_arrival_rate_per_s": 40,
+        "accepted_responses_per_load_s": 39.960507829333274,
+        "succeeded_tasks_per_total_s": 0.19979960100024388,
+        "succeeded_observed_during_arrivals": 1,
+        "primary_latency_ms": {
+          "n": 200,
+          "p50": 10.483,
+          "p95": 14.741,
+          "p99": 16.474,
+          "max": 27.789
+        },
+        "scheduler_lag_ms": {
+          "n": 200,
+          "p50": -1.236,
+          "p95": 22.787,
+          "p99": 27.293,
+          "max": 28.609
+        },
+        "poll_requests": 1,
+        "poll_outcomes": {
+          "ok": 1
+        },
+        "by_operation": {
+          "duplicate_submit": {
+            "count": 200,
+            "outcomes": {
+              "accepted": 200
+            },
+            "latency_ms": {
+              "n": 200,
+              "p50": 10.483,
+              "p95": 14.741,
+              "p99": 16.474,
+              "max": 27.789
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 1,
+            "p50": 266.97,
+            "p95": 266.97,
+            "p99": 266.97,
+            "max": 266.97
+          },
+          "execution": {
+            "n": 1,
+            "p50": 1016.107,
+            "p95": 1016.107,
+            "p99": 1016.107,
+            "max": 1016.107
+          },
+          "server_end_to_end": {
+            "n": 1,
+            "p50": 1283.524,
+            "p95": 1283.524,
+            "p99": 1283.524,
+            "max": 1283.524
+          },
+          "client_observed_end_to_end": {
+            "n": 1,
+            "p50": 1311.728,
+            "p95": 1311.728,
+            "p99": 1311.728,
+            "max": 1311.728
+          }
+        },
+        "by_task_type": {
+          "SAMPLE": {
+            "count": 1,
+            "states": {
+              "SUCCEEDED": 1
+            },
+            "queue_wait": {
+              "n": 1,
+              "p50": 266.97,
+              "p95": 266.97,
+              "p99": 266.97,
+              "max": 266.97
+            },
+            "execution": {
+              "n": 1,
+              "p50": 1016.107,
+              "p95": 1016.107,
+              "p99": 1016.107,
+              "max": 1016.107
+            }
+          }
+        },
+        "idempotency": {
+          "accepted_responses": 200,
+          "distinct_task_ids": 1,
+          "extra_tasks": 0,
+          "verdict": "single_task_observed"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:45:46.611114+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-concurrent-idempotent-retries",
+        "duration_s": 5,
+        "rate_per_s": 40,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 20,
+        "poll_interval_s": 1,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "duplicate_submit",
+            "weight": 1
+          }
+        ]
+      },
+      "workload_sha256": "b6dc1fc59080628e7a5eeb0c18db8f560fb56f3f2611cf7426cd9ef76298d8ea",
+      "data_files": {},
+      "initial_state": {
+        "tasks": 148,
+        "datasets": 7
+      },
+      "setup_excluded_from_workload": null,
+      "raw_result_sha256": "005ac93ea5563e346a0428690d7362ec1b0dbde82578a6ba77740eb76f6524c4"
+    },
+    "reads-1": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1500,
+        "sent_primary": 1500,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1500
+        },
+        "http_status_counts": {
+          "200": 1500
+        },
+        "accepted_responses": 0,
+        "unique_accepted_tasks": 0,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 0,
+        "succeeded_observed": 0,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {},
+        "load_wall_s": 30.004015400001663,
+        "total_wall_s": 30.004090599999472,
+        "configured_arrival_rate_per_s": 50,
+        "accepted_responses_per_load_s": 0.0,
+        "succeeded_tasks_per_total_s": 0.0,
+        "succeeded_observed_during_arrivals": 0,
+        "primary_latency_ms": {
+          "n": 1500,
+          "p50": 12.253,
+          "p95": 18.026,
+          "p99": 81.467,
+          "max": 123.337
+        },
+        "scheduler_lag_ms": {
+          "n": 1500,
+          "p50": -2.052,
+          "p95": 22.429,
+          "p99": 26.338,
+          "max": 30.303
+        },
+        "poll_requests": 0,
+        "poll_outcomes": {},
+        "by_operation": {
+          "task_list": {
+            "count": 1500,
+            "outcomes": {
+              "ok": 1500
+            },
+            "latency_ms": {
+              "n": 1500,
+              "p50": 12.253,
+              "p95": 18.026,
+              "p99": 81.467,
+              "max": 123.337
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "execution": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "server_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "client_observed_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          }
+        },
+        "by_task_type": {},
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:46:17.615417+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-dashboard-reads",
+        "duration_s": 30,
+        "rate_per_s": 50,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 10,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "task_list",
+            "weight": 1,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "5b6c02ead27b60cfa8455937792b9246e292339adb4f7e20b6f0d327c704a065",
+      "data_files": {},
+      "initial_state": {
+        "tasks": 149,
+        "datasets": 7
+      },
+      "setup_excluded_from_workload": null,
+      "raw_result_sha256": "e5dbc9422409652ff50b319afb6ecb642e75ebb9c3b3e20ef6d0b40011932182"
+    },
+    "reads-2": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1500,
+        "sent_primary": 1500,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1500
+        },
+        "http_status_counts": {
+          "200": 1500
+        },
+        "accepted_responses": 0,
+        "unique_accepted_tasks": 0,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 0,
+        "succeeded_observed": 0,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {},
+        "load_wall_s": 30.00294610000128,
+        "total_wall_s": 30.002976100000524,
+        "configured_arrival_rate_per_s": 50,
+        "accepted_responses_per_load_s": 0.0,
+        "succeeded_tasks_per_total_s": 0.0,
+        "succeeded_observed_during_arrivals": 0,
+        "primary_latency_ms": {
+          "n": 1500,
+          "p50": 12.287,
+          "p95": 17.344,
+          "p99": 62.869,
+          "max": 109.106
+        },
+        "scheduler_lag_ms": {
+          "n": 1500,
+          "p50": -1.802,
+          "p95": 22.586,
+          "p99": 26.368,
+          "max": 29.195
+        },
+        "poll_requests": 0,
+        "poll_outcomes": {},
+        "by_operation": {
+          "task_list": {
+            "count": 1500,
+            "outcomes": {
+              "ok": 1500
+            },
+            "latency_ms": {
+              "n": 1500,
+              "p50": 12.287,
+              "p95": 17.344,
+              "p99": 62.869,
+              "max": 109.106
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "execution": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "server_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "client_observed_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          }
+        },
+        "by_task_type": {},
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:46:48.427866+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-dashboard-reads",
+        "duration_s": 30,
+        "rate_per_s": 50,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 10,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "task_list",
+            "weight": 1,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "5b6c02ead27b60cfa8455937792b9246e292339adb4f7e20b6f0d327c704a065",
+      "data_files": {},
+      "initial_state": {
+        "tasks": 149,
+        "datasets": 7
+      },
+      "setup_excluded_from_workload": null,
+      "raw_result_sha256": "3e3699a47bab943e7163d0df9e5c48a20f116040cfce12ad0867e23dbfdc4038"
+    },
+    "reads-3": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1500,
+        "sent_primary": 1500,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1500
+        },
+        "http_status_counts": {
+          "200": 1500
+        },
+        "accepted_responses": 0,
+        "unique_accepted_tasks": 0,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 0,
+        "succeeded_observed": 0,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {},
+        "load_wall_s": 30.015748199999507,
+        "total_wall_s": 30.01576919999934,
+        "configured_arrival_rate_per_s": 50,
+        "accepted_responses_per_load_s": 0.0,
+        "succeeded_tasks_per_total_s": 0.0,
+        "succeeded_observed_during_arrivals": 0,
+        "primary_latency_ms": {
+          "n": 1500,
+          "p50": 12.149,
+          "p95": 18.072,
+          "p99": 55.433,
+          "max": 117.695
+        },
+        "scheduler_lag_ms": {
+          "n": 1500,
+          "p50": -1.712,
+          "p95": 22.392,
+          "p99": 26.117,
+          "max": 32.158
+        },
+        "poll_requests": 0,
+        "poll_outcomes": {},
+        "by_operation": {
+          "task_list": {
+            "count": 1500,
+            "outcomes": {
+              "ok": 1500
+            },
+            "latency_ms": {
+              "n": 1500,
+              "p50": 12.149,
+              "p95": 18.072,
+              "p99": 55.433,
+              "max": 117.695
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "execution": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "server_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "client_observed_end_to_end": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          }
+        },
+        "by_task_type": {},
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:47:19.277086+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-dashboard-reads",
+        "duration_s": 30,
+        "rate_per_s": 50,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 10,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "task_list",
+            "weight": 1,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "5b6c02ead27b60cfa8455937792b9246e292339adb4f7e20b6f0d327c704a065",
+      "data_files": {},
+      "initial_state": {
+        "tasks": 149,
+        "datasets": 7
+      },
+      "setup_excluded_from_workload": null,
+      "raw_result_sha256": "303c02d8f7c0b7778da05716a0b2a03a6e7737d6ef37b8ccb8daf2b6b237abcc"
+    },
+    "mixed-1": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1200,
+        "sent_primary": 1200,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1146,
+          "accepted": 54
+        },
+        "http_status_counts": {
+          "200": 1146,
+          "202": 54
+        },
+        "accepted_responses": 54,
+        "unique_accepted_tasks": 54,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 54,
+        "succeeded_observed": 54,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {
+          "SUCCEEDED": 54
+        },
+        "load_wall_s": 59.99608380000063,
+        "total_wall_s": 62.3968289000004,
+        "configured_arrival_rate_per_s": 20,
+        "accepted_responses_per_load_s": 0.9000587468343964,
+        "succeeded_tasks_per_total_s": 0.865428595522739,
+        "succeeded_observed_during_arrivals": 50,
+        "primary_latency_ms": {
+          "n": 1200,
+          "p50": 9.174,
+          "p95": 22.006,
+          "p99": 45.283,
+          "max": 98.092
+        },
+        "scheduler_lag_ms": {
+          "n": 1200,
+          "p50": 7.535,
+          "p95": 23.283,
+          "p99": 25.225,
+          "max": 27.73
+        },
+        "poll_requests": 88,
+        "poll_outcomes": {
+          "ok": 88
+        },
+        "by_operation": {
+          "detection_submit": {
+            "count": 54,
+            "outcomes": {
+              "accepted": 54
+            },
+            "latency_ms": {
+              "n": 54,
+              "p50": 27.367,
+              "p95": 45.513,
+              "p99": 65.306,
+              "max": 78.825
+            }
+          },
+          "task_list": {
+            "count": 1146,
+            "outcomes": {
+              "ok": 1146
+            },
+            "latency_ms": {
+              "n": 1146,
+              "p50": 9.11,
+              "p95": 11.981,
+              "p99": 22.486,
+              "max": 98.092
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 54,
+            "p50": 386.998,
+            "p95": 689.081,
+            "p99": 1155.784,
+            "max": 1537.235
+          },
+          "execution": {
+            "n": 54,
+            "p50": 825.651,
+            "p95": 931.967,
+            "p99": 1360.707,
+            "max": 1393.179
+          },
+          "server_end_to_end": {
+            "n": 54,
+            "p50": 1212.26,
+            "p95": 1731.23,
+            "p99": 2102.377,
+            "max": 2426.683
+          },
+          "client_observed_end_to_end": {
+            "n": 54,
+            "p50": 2405.983,
+            "p95": 3246.138,
+            "p99": 3568.013,
+            "max": 3620.88
+          }
+        },
+        "by_task_type": {
+          "DETECTION": {
+            "count": 54,
+            "states": {
+              "SUCCEEDED": 54
+            },
+            "queue_wait": {
+              "n": 54,
+              "p50": 386.998,
+              "p95": 689.081,
+              "p99": 1155.784,
+              "max": 1537.235
+            },
+            "execution": {
+              "n": 54,
+              "p50": 825.651,
+              "p95": 931.967,
+              "p99": 1360.707,
+              "max": 1393.179
+            }
+          }
+        },
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:48:27.261609+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-real-detection-and-dashboard",
+        "duration_s": 60,
+        "rate_per_s": 20,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 90,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "detection_submit",
+            "weight": 1
+          },
+          {
+            "kind": "task_list",
+            "weight": 19,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "d2de821e6cdca478babe0a33c0c7552e9b3d0a73fc72bdae214f13a5528e6b2c",
+      "data_files": {
+        "metrics-medium.csv": {
+          "sha256": "2ab549fd444f8054cb7831d3382ba9d8c03f1712dda3e471c0506e858ee692e7",
+          "rows": 54000,
+          "bytes": 3489001
+        }
+      },
+      "initial_state": {
+        "tasks": 149,
+        "datasets": 7
+      },
+      "setup_excluded_from_workload": {
+        "ingested_rows": 54000,
+        "client_observed_ms": 4688.278400000854,
+        "queue_wait_ms": 317.395,
+        "execution_ms": 3835.575
+      },
+      "raw_result_sha256": "21584758be2b348d12edd6d87c935010fb161ad0433bac66d2f0f9693143465f"
+    },
+    "mixed-2": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1200,
+        "sent_primary": 1200,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1146,
+          "accepted": 54
+        },
+        "http_status_counts": {
+          "200": 1146,
+          "202": 54
+        },
+        "accepted_responses": 54,
+        "unique_accepted_tasks": 54,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 54,
+        "succeeded_observed": 54,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {
+          "SUCCEEDED": 54
+        },
+        "load_wall_s": 60.00342069999897,
+        "total_wall_s": 62.602988800001185,
+        "configured_arrival_rate_per_s": 20,
+        "accepted_responses_per_load_s": 0.8999486924251459,
+        "succeeded_tasks_per_total_s": 0.8625786250000731,
+        "succeeded_observed_during_arrivals": 51,
+        "primary_latency_ms": {
+          "n": 1200,
+          "p50": 9.239,
+          "p95": 22.326,
+          "p99": 41.924,
+          "max": 111.868
+        },
+        "scheduler_lag_ms": {
+          "n": 1200,
+          "p50": 7.7,
+          "p95": 23.666,
+          "p99": 25.388,
+          "max": 28.884
+        },
+        "poll_requests": 84,
+        "poll_outcomes": {
+          "ok": 84
+        },
+        "by_operation": {
+          "detection_submit": {
+            "count": 54,
+            "outcomes": {
+              "accepted": 54
+            },
+            "latency_ms": {
+              "n": 54,
+              "p50": 27.569,
+              "p95": 43.401,
+              "p99": 53.029,
+              "max": 55.272
+            }
+          },
+          "task_list": {
+            "count": 1146,
+            "outcomes": {
+              "ok": 1146
+            },
+            "latency_ms": {
+              "n": 1146,
+              "p50": 9.197,
+              "p95": 12.497,
+              "p99": 24.453,
+              "max": 111.868
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 54,
+            "p50": 328.663,
+            "p95": 631.142,
+            "p99": 811.239,
+            "max": 945.468
+          },
+          "execution": {
+            "n": 54,
+            "p50": 831.245,
+            "p95": 953.149,
+            "p99": 1576.472,
+            "max": 1761.071
+          },
+          "server_end_to_end": {
+            "n": 54,
+            "p50": 1164.568,
+            "p95": 1676.929,
+            "p99": 1982.522,
+            "max": 2082.018
+          },
+          "client_observed_end_to_end": {
+            "n": 54,
+            "p50": 2133.904,
+            "p95": 3279.475,
+            "p99": 3365.596,
+            "max": 3367.716
+          }
+        },
+        "by_task_type": {
+          "DETECTION": {
+            "count": 54,
+            "states": {
+              "SUCCEEDED": 54
+            },
+            "queue_wait": {
+              "n": 54,
+              "p50": 328.663,
+              "p95": 631.142,
+              "p99": 811.239,
+              "max": 945.468
+            },
+            "execution": {
+              "n": 54,
+              "p50": 831.245,
+              "p95": 953.149,
+              "p99": 1576.472,
+              "max": 1761.071
+            }
+          }
+        },
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:49:35.897537+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-real-detection-and-dashboard",
+        "duration_s": 60,
+        "rate_per_s": 20,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 90,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "detection_submit",
+            "weight": 1
+          },
+          {
+            "kind": "task_list",
+            "weight": 19,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "d2de821e6cdca478babe0a33c0c7552e9b3d0a73fc72bdae214f13a5528e6b2c",
+      "data_files": {
+        "metrics-medium.csv": {
+          "sha256": "2ab549fd444f8054cb7831d3382ba9d8c03f1712dda3e471c0506e858ee692e7",
+          "rows": 54000,
+          "bytes": 3489001
+        }
+      },
+      "initial_state": {
+        "tasks": 204,
+        "datasets": 8
+      },
+      "setup_excluded_from_workload": {
+        "ingested_rows": 54000,
+        "client_observed_ms": 5194.541500000923,
+        "queue_wait_ms": 183.10100000000003,
+        "execution_ms": 4559.008000000001
+      },
+      "raw_result_sha256": "8fecd7cba4aaa14bac4b58a9e621be3e37f8b0363b3bb964fe73eaecaf5d26c8"
+    },
+    "mixed-3": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 1200,
+        "sent_primary": 1200,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "ok": 1146,
+          "accepted": 54
+        },
+        "http_status_counts": {
+          "200": 1146,
+          "202": 54
+        },
+        "accepted_responses": 54,
+        "unique_accepted_tasks": 54,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 0,
+        "terminal_observed": 54,
+        "succeeded_observed": 54,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {
+          "SUCCEEDED": 54
+        },
+        "load_wall_s": 60.008117199999106,
+        "total_wall_s": 62.385924900001555,
+        "configured_arrival_rate_per_s": 20,
+        "accepted_responses_per_load_s": 0.8998782584700192,
+        "succeeded_tasks_per_total_s": 0.8655798577412556,
+        "succeeded_observed_during_arrivals": 51,
+        "primary_latency_ms": {
+          "n": 1200,
+          "p50": 9.247,
+          "p95": 22.292,
+          "p99": 44.081,
+          "max": 106.058
+        },
+        "scheduler_lag_ms": {
+          "n": 1200,
+          "p50": 8.051,
+          "p95": 23.454,
+          "p99": 25.659,
+          "max": 27.727
+        },
+        "poll_requests": 83,
+        "poll_outcomes": {
+          "ok": 83
+        },
+        "by_operation": {
+          "detection_submit": {
+            "count": 54,
+            "outcomes": {
+              "accepted": 54
+            },
+            "latency_ms": {
+              "n": 54,
+              "p50": 26.191,
+              "p95": 52.493,
+              "p99": 58.902,
+              "max": 60.295
+            }
+          },
+          "task_list": {
+            "count": 1146,
+            "outcomes": {
+              "ok": 1146
+            },
+            "latency_ms": {
+              "n": 1146,
+              "p50": 9.21,
+              "p95": 12.247,
+              "p99": 31.178,
+              "max": 106.058
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 54,
+            "p50": 348.116,
+            "p95": 548.819,
+            "p99": 672.11,
+            "max": 730.506
+          },
+          "execution": {
+            "n": 54,
+            "p50": 829.81,
+            "p95": 918.819,
+            "p99": 928.992,
+            "max": 939.502
+          },
+          "server_end_to_end": {
+            "n": 54,
+            "p50": 1171.461,
+            "p95": 1403.533,
+            "p99": 1504.673,
+            "max": 1535.944
+          },
+          "client_observed_end_to_end": {
+            "n": 54,
+            "p50": 2221.621,
+            "p95": 3160.291,
+            "p99": 3324.359,
+            "max": 3327.319
+          }
+        },
+        "by_task_type": {
+          "DETECTION": {
+            "count": 54,
+            "states": {
+              "SUCCEEDED": 54
+            },
+            "queue_wait": {
+              "n": 54,
+              "p50": 348.116,
+              "p95": 548.819,
+              "p99": 672.11,
+              "max": 730.506
+            },
+            "execution": {
+              "n": 54,
+              "p50": 829.81,
+              "p95": 918.819,
+              "p99": 928.992,
+              "max": 939.502
+            }
+          }
+        },
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:50:44.192455+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-real-detection-and-dashboard",
+        "duration_s": 60,
+        "rate_per_s": 20,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 90,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "detection_submit",
+            "weight": 1
+          },
+          {
+            "kind": "task_list",
+            "weight": 19,
+            "limit": 20
+          }
+        ]
+      },
+      "workload_sha256": "d2de821e6cdca478babe0a33c0c7552e9b3d0a73fc72bdae214f13a5528e6b2c",
+      "data_files": {
+        "metrics-medium.csv": {
+          "sha256": "2ab549fd444f8054cb7831d3382ba9d8c03f1712dda3e471c0506e858ee692e7",
+          "rows": 54000,
+          "bytes": 3489001
+        }
+      },
+      "initial_state": {
+        "tasks": 259,
+        "datasets": 9
+      },
+      "setup_excluded_from_workload": {
+        "ingested_rows": 54000,
+        "client_observed_ms": 5196.550600001501,
+        "queue_wait_ms": 440.829,
+        "execution_ms": 4515.121
+      },
+      "raw_result_sha256": "75dc28efaa8762b88a16190b1cf88e26622baec4784de4941450aa18169d1b13"
+    },
+    "overload": {
+      "passed": true,
+      "summary": {
+        "planned_arrivals": 300,
+        "sent_primary": 300,
+        "client_skipped": 0,
+        "skip_reasons": {},
+        "primary_outcomes": {
+          "accepted": 59,
+          "throttled": 241
+        },
+        "http_status_counts": {
+          "202": 59,
+          "429": 241
+        },
+        "accepted_responses": 59,
+        "unique_accepted_tasks": 59,
+        "uncertain_submission_outcomes": 0,
+        "throttled_with_retry_after": 241,
+        "terminal_observed": 59,
+        "succeeded_observed": 59,
+        "outstanding_at_cutoff": 0,
+        "observed_task_states": {
+          "SUCCEEDED": 59
+        },
+        "load_wall_s": 10.015745700002299,
+        "total_wall_s": 63.10965310000029,
+        "configured_arrival_rate_per_s": 30,
+        "accepted_responses_per_load_s": 5.890724641699565,
+        "succeeded_tasks_per_total_s": 0.9348807528146551,
+        "succeeded_observed_during_arrivals": 7,
+        "primary_latency_ms": {
+          "n": 300,
+          "p50": 11.558,
+          "p95": 35.802,
+          "p99": 45.703,
+          "max": 53.848
+        },
+        "scheduler_lag_ms": {
+          "n": 300,
+          "p50": -0.053,
+          "p95": 22.761,
+          "p99": 24.443,
+          "max": 25.224
+        },
+        "poll_requests": 885,
+        "poll_outcomes": {
+          "ok": 885
+        },
+        "by_operation": {
+          "sample_submit": {
+            "count": 300,
+            "outcomes": {
+              "accepted": 59,
+              "throttled": 241
+            },
+            "latency_ms": {
+              "n": 300,
+              "p50": 11.558,
+              "p95": 35.802,
+              "p99": 45.703,
+              "max": 53.848
+            }
+          }
+        },
+        "task_timings_ms": {
+          "queue_wait": {
+            "n": 59,
+            "p50": 29403.298,
+            "p95": 50595.487,
+            "p99": 50605.275,
+            "max": 50606.675
+          },
+          "execution": {
+            "n": 59,
+            "p50": 1012.599,
+            "p95": 1016.981,
+            "p99": 1017.933,
+            "max": 1018.141
+          },
+          "server_end_to_end": {
+            "n": 59,
+            "p50": 30415.705,
+            "p95": 51609.007,
+            "p99": 51618.479,
+            "max": 51618.736
+          },
+          "client_observed_end_to_end": {
+            "n": 59,
+            "p50": 31258.42,
+            "p95": 53363.68,
+            "p99": 53476.25,
+            "max": 53491.401
+          }
+        },
+        "by_task_type": {
+          "SAMPLE": {
+            "count": 59,
+            "states": {
+              "SUCCEEDED": 59
+            },
+            "queue_wait": {
+              "n": 59,
+              "p50": 29403.298,
+              "p95": 50595.487,
+              "p99": 50605.275,
+              "max": 50606.675
+            },
+            "execution": {
+              "n": 59,
+              "p50": 1012.599,
+              "p95": 1016.981,
+              "p99": 1017.933,
+              "max": 1018.141
+            }
+          }
+        },
+        "idempotency": {
+          "accepted_responses": 0,
+          "distinct_task_ids": 0,
+          "extra_tasks": 0,
+          "verdict": "insufficient_samples"
+        }
+      },
+      "recorded_at_utc": "2026-12-29T13:51:48.181726+00:00",
+      "workload": {
+        "version": 1,
+        "name": "acceptance-bounded-backlog",
+        "duration_s": 10,
+        "rate_per_s": 30,
+        "max_in_flight": 64,
+        "request_timeout_s": 10,
+        "drain_timeout_s": 90,
+        "poll_interval_s": 2,
+        "seed": 20261227,
+        "operations": [
+          {
+            "kind": "sample_submit",
+            "weight": 1
+          }
+        ]
+      },
+      "workload_sha256": "6ff22fa4071bd45d5cff4559ac9ac6a0024248a2bb4152949509f42bbf8cfacc",
+      "data_files": {},
+      "initial_state": {
+        "tasks": 314,
+        "datasets": 10
+      },
+      "setup_excluded_from_workload": null,
+      "raw_result_sha256": "64625563ec29189257a9373cf4d8708dbecf7cabf0b468fc369233b158781972",
+      "read_probe": {
+        "responses": 219,
+        "status_counts": {
+          "200": 219
+        },
+        "latency_ms": {
+          "n": 219,
+          "p50": 8.744,
+          "p95": 12.54,
+          "p99": 19.694,
+          "max": 28.705
+        },
+        "errors": 0,
+        "type_active_peak_sampled": 50.0,
+        "type_active_final_sample": 0.0
+      }
+    }
+  },
+  "faults": {
+    "broker_outage": {
+      "accepted_while_offline": 8,
+      "succeeded": 8,
+      "recovery_after_restart_s": 12.354948099997273,
+      "admission_latency_ms": {
+        "n": 8,
+        "p50": 21.838,
+        "p95": 57.215,
+        "p99": 70.874,
+        "max": 74.288
+      }
+    },
+    "worker_kill": {
+      "visible_rows_after_kill": 0,
+      "final_rows": 360000,
+      "attempts": 2,
+      "kill_to_success_s": 63.184849599998415,
+      "succeeded": true
+    },
+    "passed": true
+  },
+  "final_task_metrics": [
+    "task_db_exporter_up 1.0",
+    "task_db_records{status=\"SUCCEEDED\",task_type=\"DATA_INGESTION\"} 11.0",
+    "task_db_records{status=\"SUCCEEDED\",task_type=\"DETECTION\"} 290.0",
+    "task_db_records{status=\"SUCCEEDED\",task_type=\"SAMPLE\"} 81.0",
+    "task_admission_active{scope=\"global\"} 0.0",
+    "task_admission_active{scope=\"type:DATA_INGESTION\"} 0.0",
+    "task_admission_active{scope=\"type:DETECTION\"} 0.0",
+    "task_admission_active{scope=\"type:SAMPLE\"} 0.0",
+    "task_queue_oldest_seconds 0.0",
+    "task_outbox_pending 0.0",
+    "task_outbox_oldest_pending_seconds 0.0",
+    "task_outbox_publish_errors 0.0",
+    "task_expired_leases 0.0",
+    "task_recovery_events 3.0"
+  ],
+  "acceptance_sha256": "1b1bd9381eb607fe3b35dd73d2364c80a1b071b560a0fda19b8cfca0e4455ee1"
+}

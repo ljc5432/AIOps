@@ -24,6 +24,7 @@ from ..schemas import (
     TaskRunOut,
 )
 from .tasks import dispatch_task
+from ...tasks.submission import SubmissionContext, submission_context
 
 router = APIRouter(prefix="/api/diagnosis", tags=["diagnosis"])
 
@@ -41,7 +42,8 @@ def _run_or_404(db: Session, diagnosis_run_id: str) -> DiagnosisRun:
 
 
 @router.post("/runs", status_code=202, response_model=TaskRunOut)
-def create_diagnosis_run(req: DiagnosisRunCreate, db: Session = Depends(get_db)):
+def create_diagnosis_run(req: DiagnosisRunCreate, db: Session = Depends(get_db),
+                         context: SubmissionContext = Depends(submission_context)):
     # 触发前预校验关联运行存在：不存在直接 404，不创建 TaskRun / 半完成记录（TR-6.3）
     crun = db.get(CorrelationRun, req.correlation_run_id)
     if crun is None:
@@ -56,6 +58,7 @@ def create_diagnosis_run(req: DiagnosisRunCreate, db: Session = Depends(get_db))
         TaskType.DIAGNOSIS.value,
         {"correlation_run_id": req.correlation_run_id},
         dataset_version_id=crun.dataset_version_id,
+        context=context,
     )
 
 

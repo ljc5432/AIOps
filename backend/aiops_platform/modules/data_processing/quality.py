@@ -19,7 +19,7 @@ def _hash_record(record: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def run_quality_checks(records: list[dict]) -> dict:
+def run_quality_checks(records: list[dict], *, seen: set[str] | None = None, row_offset: int = 0) -> dict:
     """对已映射的规范记录（含 event_time_raw）做质量检查。
 
     返回：{valid_records, issues, disposition, summary}
@@ -56,7 +56,7 @@ def run_quality_checks(records: list[dict]) -> dict:
 
     # 2. 时间戳检查（1-indexed 行号）
     timed_records: list[tuple[int, dict]] = []
-    for idx, record in enumerate(records, start=1):
+    for idx, record in enumerate(records, start=1 + row_offset):
         raw = record.get("event_time_raw")
         try:
             parsed = parse_ts(raw)
@@ -75,7 +75,7 @@ def run_quality_checks(records: list[dict]) -> dict:
         timed_records.append((idx, enriched))
 
     # 3. 重复检查（基于完整内容 hash）
-    seen: set[str] = set()
+    seen = seen if seen is not None else set()
     valid_records: list[dict] = []
     for idx, record in timed_records:
         digest = _hash_record(record)

@@ -22,13 +22,45 @@ groups:
           description: "近 10 分钟 5xx 占比持续高于 5%，请检查后端异常日志与依赖服务。"
 
       - alert: TaskFailureHigh
-        expr: sum(rate(task_runs_total{status="failed"}[15m])) > 0.2
+        expr: sum(clamp_min(delta(task_db_records{status="FAILED"}[15m]), 0)) / 900 > 0.2
         for: 10m
         labels:
           severity: warning
         annotations:
           summary: "任务失败率过高"
           description: "近 15 分钟失败任务速率超过 0.2/s，请检查 worker 日志与失败任务的 error_summary。"
+
+      - alert: TaskQueueDelayed
+        expr: task_queue_oldest_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "任务排队时间过长"
+
+      - alert: TaskOutboxStalled
+        expr: task_outbox_oldest_pending_seconds > 30
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "任务消息持续未投递"
+
+      - alert: TaskLeaseRecoveryDelayed
+        expr: task_expired_leases > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "存在未及时恢复的过期任务"
+
+      - alert: TaskMetricsUnavailable
+        expr: task_db_exporter_up == 0 or up{job="aiops-tasks"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "跨进程任务指标不可用"
 
       - alert: LlmErrorHigh
         expr: sum(rate(llm_requests_total{status="error"}[5m])) > 0.05

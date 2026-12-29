@@ -1,6 +1,8 @@
 """Explicit benchmark entry point; absent from the normal production application."""
 import os
 import platform
+import hashlib
+from pathlib import Path
 
 if os.environ.get("APP_ENV") != "bench":
     raise RuntimeError("This entry point requires APP_ENV=bench and isolated infrastructure")
@@ -37,6 +39,11 @@ if smoke:
 
 @app.get("/__bench__/info", include_in_schema=False)
 def benchmark_info():
+    backend = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    for path in sorted((backend / "aiops_platform").rglob("*.py")):
+        digest.update(("backend/" + path.relative_to(backend).as_posix()).encode())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return {
         "benchmark_protocol": "aiops-concurrency-v1",
         "mode": "sqlite-eager-smoke" if smoke else "mysql-redis-celery",
@@ -49,6 +56,13 @@ def benchmark_info():
         "server_os": platform.system(),
         "resource_profile": os.environ.get("BENCH_RESOURCE_PROFILE", "compose-cpu2-mem2g-per-app"),
         "schema_setup": "create_all" if smoke or native else "alembic",
+        "queue_profile": "control-ingestion-compute-diagnosis-v1",
+        "task_backlog_global": settings.task_backlog_global,
+        "task_backlog_per_user": settings.task_backlog_per_user,
+        "task_backlog_per_type": settings.task_backlog_per_type,
+        "task_lease_seconds": settings.task_lease_seconds,
+        "task_heartbeat_seconds": settings.task_heartbeat_seconds,
         "external_llm": False,
         "ingress": "direct-api-no-nginx",
+        "application_sha256": digest.hexdigest(),
     }

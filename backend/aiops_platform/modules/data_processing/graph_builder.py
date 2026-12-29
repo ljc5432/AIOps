@@ -4,6 +4,8 @@
 """
 from sqlalchemy.orm import Session
 
+from ...db.session import persist
+
 from ...db.models_data import GraphEdge, GraphNode, GraphSnapshot, TopologyRelation
 from ...core.enums import GraphType
 
@@ -59,6 +61,6 @@ def build_service_topology(
         ))
     snapshot.node_count = len(entity_ids)
     snapshot.edge_count = len(relations)
-    db.commit()
+    persist(db)
     db.refresh(snapshot)
     return snapshot

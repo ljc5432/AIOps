@@ -1,4 +1,4 @@
-"""Characterize pre-optimization gaps; change these expectations when each gap is fixed.
+"""Regression coverage for the previously reproduced concurrency gaps.
 
 SQLite + mocked publication, NOT Redis/MySQL capacity or actual crash-recovery tests.
 """
@@ -15,17 +15,17 @@ from aiops_platform.db.session import get_engine, get_session_factory
 from aiops_platform.tasks import base
 
 
-def test_baseline_same_http_idempotency_key_creates_two_tasks(client, monkeypatch):
+def test_same_http_idempotency_key_reuses_task(client, monkeypatch):
     publish = Mock()
     monkeypatch.setattr(router, "_enqueue", publish)
     responses = [client.post("/api/tasks", headers={"Idempotency-Key": "bench-same-request"},
                              json={"task_type": "SAMPLE", "input": {"synthetic": True}}) for _ in range(2)]
     assert all(response.status_code == 202 for response in responses)
-    assert len({response.json()["task_id"] for response in responses}) == 2
-    assert publish.call_count == 2
+    assert len({response.json()["task_id"] for response in responses}) == 1
+    assert publish.call_count == 1
 
 
-def test_baseline_interruption_between_queued_commit_and_publish_leaves_queued(monkeypatch):
+def test_interruption_after_acceptance_retains_outbox(monkeypatch):
     class SimulatedProcessExit(BaseException):
         pass
 
@@ -39,6 +39,8 @@ def test_baseline_interruption_between_queued_commit_and_publish_leaves_queued(m
         task = db.query(TaskRun).one()
         assert task.status == "QUEUED" and task.started_at is None
         assert [event.to_status for event in task.events] == ["PENDING", "QUEUED"]
+        from aiops_platform.db.models import TaskOutbox
+        assert db.get(TaskOutbox, task.task_id) is not None
 
 
 def test_baseline_old_running_attempt_is_skipped_on_redelivery():
@@ -52,7 +54,7 @@ def test_baseline_old_running_attempt_is_skipped_on_redelivery():
     business.assert_not_called()
 
 
-def test_baseline_pending_uploads_with_same_name_reference_overwritten_file(client, monkeypatch, tmp_path):
+def test_pending_same_name_uploads_reference_distinct_immutable_files(client, monkeypatch, tmp_path):
     from pathlib import Path
     from aiops_platform.api.routers import datasets
 
@@ -64,10 +66,11 @@ def test_baseline_pending_uploads_with_same_name_reference_overwritten_file(clie
                           files={"file": ("metrics.csv", content, "text/csv")}).json() for content in contents]
     assert bodies[0]["dataset"]["dataset_version_id"] != bodies[1]["dataset"]["dataset_version_id"]
     paths = [body["task"]["input_refs"]["file_path"] for body in bodies]
-    assert paths[0] == paths[1] and Path(paths[0]).read_bytes() == contents[1]
+    assert paths[0] != paths[1]
+    assert [Path(path).read_bytes() for path in paths] == contents
 
 
-def test_baseline_task_list_event_loading_adds_one_select_per_task(client, monkeypatch):
+def test_task_list_event_loading_is_bounded(client, monkeypatch):
     monkeypatch.setattr(router, "_enqueue", Mock())
     counts = []
     statements = []
@@ -91,7 +94,7 @@ def test_baseline_task_list_event_loading_adds_one_select_per_task(client, monke
             counts.append(len(statements))
         finally:
             event.remove(get_engine(), "before_cursor_execute", count_select)
-    assert counts == [3, 6]  # count + task rows + N lazy-loaded event lists
+    assert counts == [3, 3]  # count + task rows + one batched event query
 
 
 def test_generated_metrics_ingest_and_detection(client, tmp_path):

@@ -1,39 +1,31 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
-import { createTask, getTask, type TaskRun } from '../api/tasks'
+import { createTask, type TaskRun } from '../api/tasks'
+import { startTaskPolling } from '../utils/taskPolling'
 import { shortId, statusMeta } from '../utils/format'
 
 const TERMINAL = new Set(['SUCCEEDED', 'PARTIAL_SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT'])
 const task = ref<TaskRun | null>(null)
 const error = ref('')
-let timer: number | null = null
-
-function stopPolling() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
-  }
-}
-
+const busy = ref(false)
+const interrupted = ref(false)
+let cancelPolling: (() => void) | null = null
+function stopPolling() { cancelPolling?.(); cancelPolling = null; busy.value = false }
 onUnmounted(stopPolling)
-
 async function run() {
-  stopPolling()
+  if (busy.value) return
+  busy.value = true
   error.value = ''
-  task.value = null
   try {
-    const created = await createTask({ hello: 'stage0' })
+    const created = interrupted.value && task.value ? task.value : await createTask({ hello: 'stage0' })
+    interrupted.value = false
     task.value = created
-    timer = window.setInterval(async () => {
-      const t = await getTask(created.task_id)
-      task.value = t
-      if (TERMINAL.has(t.status)) {
-        stopPolling()
-      }
-    }, 1000)
-  } catch (e: unknown) {
-    error.value = (e as Error).message
-  }
+    if (TERMINAL.has(created.status)) { busy.value = false; return }
+    cancelPolling = startTaskPolling(created.task_id, (current) => {
+      task.value = current
+      if (TERMINAL.has(current.status)) stopPolling()
+    }, (failure) => { stopPolling(); interrupted.value = true; error.value = failure.message + '；任务已受理，请继续查询。' })
+  } catch (e) { busy.value = false; error.value = (e as Error).message }
 }
 </script>
 
@@ -42,7 +34,7 @@ async function run() {
     <h2>异步任务演示（创建 → 执行 → 状态查询）</h2>
 
     <div class="panel">
-      <button @click="run" :disabled="timer !== null">创建并执行 SAMPLE 任务</button>
+      <button @click="run" :disabled="busy">{{ interrupted ? '继续查询已受理任务' : '创建并执行 SAMPLE 任务' }}</button>
       <p v-if="error" class="err">{{ error }}</p>
 
       <div v-if="task">

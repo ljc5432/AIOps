@@ -29,7 +29,10 @@ from aiops_platform.modules.knowledge.types import EmbeddedChunk
 def real_embedder():
     """真实本地嵌入器；模型不可加载时跳过该模块的语义测试。"""
     try:
-        return get_embedder()
+        embedder = get_embedder()
+        if isinstance(embedder, FakeEmbedder):
+            pytest.skip("real embedding model unavailable; fake vectors do not test semantics")
+        return embedder
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"local embedding model unavailable, skip semantic test: {e}")
 

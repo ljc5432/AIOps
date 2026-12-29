@@ -8,8 +8,12 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy.orm import Session
+from sqlalchemy import insert
+
+from ..db.session import persist
 
 from ..core.enums import BusinessResultCode
+from ..core.ids import new_time_ordered_id
 from ..core.time import utcnow
 from ..db.models import TaskRun
 from ..db.models_detection import DetectionResult, DetectionRun
@@ -60,12 +64,13 @@ def _detection_business(db: Session, task: TaskRun) -> tuple[str, dict]:
     rows = detector.detect(fb, config)
 
     anomalous = 0
-    objs: list[DetectionResult] = []
+    batch: list[dict] = []
     for r in rows:
         if r.predicted_label == "ANOMALOUS":
             anomalous += 1
-        objs.append(
-            DetectionResult(
+        batch.append(
+            dict(
+                detection_result_id=new_time_ordered_id("dres"),
                 detection_run_id=run.detection_run_id,
                 detector_version_id=detector_version_id,
                 subject_type=r.subject_type,
@@ -79,10 +84,14 @@ def _detection_business(db: Session, task: TaskRun) -> tuple[str, dict]:
                 attributes=r.attributes,
             )
         )
-    db.add_all(objs)
+        if len(batch) >= 1000:
+            db.execute(insert(DetectionResult.__table__), batch)
+            batch.clear()
+    if batch:
+        db.execute(insert(DetectionResult.__table__), batch)
     run.finished_at = utcnow()
     run.result_summary = {"total": len(rows), "anomalous": anomalous}
-    db.commit()
+    persist(db)
 
     code = (
         BusinessResultCode.ANOMALY_DETECTED.value

@@ -1,0 +1,7 @@
+{
+  "version": 1, "name": "acceptance-dashboard-reads",
+  "duration_s": 30, "rate_per_s": 50, "max_in_flight": 64,
+  "request_timeout_s": 10, "drain_timeout_s": 10, "poll_interval_s": 2,
+  "seed": 20261227,
+  "operations": [{"kind": "task_list", "weight": 1, "limit": 20}]
+}

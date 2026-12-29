@@ -25,6 +25,7 @@ def _make_engine(database_url: str) -> Engine:
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_recycle=settings.db_pool_recycle,
+        pool_timeout=settings.db_pool_timeout,
         future=True,
     )
 
@@ -71,3 +72,11 @@ def init_db() -> None:
 
     Base = __import__("aiops_platform.db.base", fromlist=["Base"]).Base
     Base.metadata.create_all(bind=get_engine())
+
+
+def persist(db: Session) -> None:
+    """Managed task writes and its terminal state share one fenced commit."""
+    if db.info.get("managed_task"):
+        db.flush()
+    else:
+        db.commit()

@@ -1,13 +1,15 @@
 ﻿# 部署说明（Docker Compose）
 
-全栈一键部署：MySQL 8 + Redis 7 + Qdrant + 后端（FastAPI）+ Celery worker + 前端（Nginx 静态托管 + `/api` 反代）。
+全栈部署：MySQL 8 + Redis 7 + Qdrant + FastAPI + 四组分队列 Celery Worker + 独立维护进程 / 任务指标 + Nginx 前端。
+
+本轮升级必须同步执行数据库迁移并启动 maintenance、worker-control、worker-ingestion、worker（compute）、worker-diagnosis 和 task-metrics。先排空并停止旧任务和旧 Worker，再部署；详见 [运行手册](RUNBOOK.md) 与 [并发治理](../docs/CONCURRENCY.md)。
 
 ## 环境要求
 
 - Docker Desktop（含 Docker Compose v2）
-- 至少 4 GB 可用内存（后端镜像构建 + 6 服务运行）
+- 默认各服务内存配额合计约 10 GiB，宿主机还需为系统与构建预留空间；小机器应统一调整队列、进程数和配额后重新测量，不能沿用默认容量结论。
 - 首次构建需拉取基础镜像（python:3.12-slim / node:20-alpine / mysql:8 / redis:7 / qdrant / nginx），需外网；之后可离线
-- 首次构建后端镜像较慢：依赖 torch（含 CUDA 栈，约 2 GB 下载），`pip install` 通常需 10–15 分钟，属正常现象；二次构建命中缓存则很快
+- 后端镜像使用 CPU Torch，首次构建需下载较大依赖，耗时受网络影响；二次构建可命中缓存。
 
 ## 一键部署
 
@@ -19,7 +21,7 @@ docker compose up -d --build
 
 启动完成后（`.env` 默认启用 TLS，自签名证书需浏览器放行）：
 
-- 前端：https://localhost:<FRONTEND_TLS_PORT>（本仓库实际 `.env` 为 18443，`.env.example` 为 8443）
+- 前端：https://localhost:<FRONTEND_TLS_PORT>（配置示例为 8443）
 - 后端 API（经 nginx 反代）：https://localhost:<FRONTEND_TLS_PORT>/api/...
 - 后端直连（仅回环，调试）：http://127.0.0.1:18000
 - 健康检查：https://localhost:<FRONTEND_TLS_PORT>/health（HTTP 侧同样可访问）
@@ -68,8 +70,8 @@ FRONTEND_TLS_PORT=18443
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| `DATABASE_URL` | `mysql+pymysql://aiops:aiops@mysql:3306/aiops` | 容器内用容器名 `mysql`，勿改主机地址 |
-| `CELERY_BROKER_URL` | `redis://redis:6379/1` | 容器内用容器名 `redis` |
+| `DATABASE_URL` | `mysql+pymysql://aiops:CHANGE_ME_STRONG_PASSWORD@mysql:3306/aiops` | 必须替换密码；容器内使用服务名 `mysql` |
+| `CELERY_BROKER_URL` | `redis://:CHANGE_ME_STRONG_REDIS_PASSWORD@redis:6379/1` | 必须替换密码；容器内使用服务名 `redis` |
 | `QDRANT_URL` | `http://qdrant:6333` | 容器内用容器名 `qdrant` |
 | `CORS_ORIGINS` | `http://localhost:8080,https://localhost:8443` | 前端地址（同源反代时通常无需改） |
 | `FRONTEND_TLS_PORT` | `8443` | 前端 HTTPS 宿主机端口，80 端口跳转目标 |

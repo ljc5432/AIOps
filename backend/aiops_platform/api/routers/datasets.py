@@ -1,5 +1,6 @@
 """Stage 1 数据集 API：登记/上传/查询质量/查询标准化 metrics/触发图构建。"""
 from pathlib import Path
+import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import func, select
@@ -9,6 +10,7 @@ from ...config import get_settings
 from ...core.enums import ErrorCategory, TaskType
 from ...core.errors import PlatformError
 from ...core.time import utcnow
+from ...core.ids import new_id
 from ...db.models_data import (
     DatasetVersion,
     EntityMapping,
@@ -39,6 +41,7 @@ from ..schemas import (
     QualityReportOut,
 )
 from .tasks import dispatch_task
+from ...tasks.submission import SubmissionContext, submission_context, submit
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -85,19 +88,9 @@ def _map_entity_filter(db: Session, dataset_version_id: str, entity_id: str | No
 
 
 @router.post("", status_code=202, response_model=DatasetTaskResponse)
-def create_dataset(req: DatasetCreateRequest, db: Session = Depends(get_db)):
-    dsv = DatasetVersion(
-        dataset_name=req.dataset_name,
-        version=req.version,
-        source_type=req.source_type or req.preset_scenario or "upload",
-        source_id=req.preset_scenario,
-        created_at=utcnow(),
-    )
-    db.add(dsv)
-    db.commit()
-    db.refresh(dsv)
-
-    task = None
+def create_dataset(req: DatasetCreateRequest, db: Session = Depends(get_db),
+                   context: SubmissionContext = Depends(submission_context)):
+    input_refs = {}
     if req.auto_ingest and req.preset_scenario:
         if req.preset_scenario == "rcaeval":
             if not req.case_dir:
@@ -108,14 +101,12 @@ def create_dataset(req: DatasetCreateRequest, db: Session = Depends(get_db)):
                     http_status=400,
                 )
             input_refs = {
-                "dataset_version_id": dsv.dataset_version_id,
                 "source": "preset_rcaeval",
                 "case_dir": req.case_dir,
                 "case_meta": req.case_meta,
             }
         elif req.preset_scenario == "core_scenario":
             input_refs = {
-                "dataset_version_id": dsv.dataset_version_id,
                 "source": "preset_core",
             }
         else:
@@ -125,7 +116,24 @@ def create_dataset(req: DatasetCreateRequest, db: Session = Depends(get_db)):
                 category=ErrorCategory.VALIDATION_ERROR,
                 http_status=400,
             )
-        task = dispatch_task(db, TaskType.DATA_INGESTION.value, input_refs, dsv.dataset_version_id)
+    def create_resource():
+        dsv = DatasetVersion(dataset_name=req.dataset_name, version=req.version,
+                             source_type=req.source_type or req.preset_scenario or "upload",
+                             source_id=req.preset_scenario, created_at=utcnow())
+        db.add(dsv)
+        db.flush()
+        return {**input_refs, "dataset_version_id": dsv.dataset_version_id}, dsv.dataset_version_id
+
+    if req.auto_ingest and req.preset_scenario:
+        task = dispatch_task(db, TaskType.DATA_INGESTION.value, None, context=context,
+                             payload=req.model_dump(mode="json"), resource_factory=create_resource)
+        resource_id = task.dataset_version_id
+    else:
+        def create_only():
+            _, resource_id = create_resource()
+            return None, resource_id
+        task, resource_id, _ = submit(db, context, req.model_dump(mode="json"), create_only)
+    dsv = db.get(DatasetVersion, resource_id)
     return DatasetTaskResponse(dataset=dsv, task=task)
 
 
@@ -134,35 +142,47 @@ def upload_dataset(
     file: UploadFile = File(...),
     dataset_name: str = Form("upload"),
     db: Session = Depends(get_db),
+    context: SubmissionContext = Depends(submission_context),
 ):
-    # 保存原始文件到 staging 目录
-    safe_name = Path(file.filename or "upload.bin").name
+    # Display names never participate in storage paths, including dataset_name.
+    if not 1 <= len(dataset_name) <= 128:
+        raise PlatformError("INVALID_DATASET_NAME", "数据集名称长度须为 1–128", http_status=422)
+    fmt = detect_format(file.filename or "")
+    if fmt is None:
+        raise PlatformError("UNSUPPORTED_FORMAT", "支持 CSV、JSON、JSONL 和 Parquet 文件", http_status=415)
     staging = _resolve_data_dir()
-    # 用 dataset_name + 原名避免冲突，保留扩展名以便解析器识别格式
-    saved = staging / f"{dataset_name}_{safe_name}"
-    content = file.file.read()
-    with open(saved, "wb") as f:
-        f.write(content)
+    saved = staging / f"{new_id('upload')}.{fmt}"
+    size, digest = 0, hashlib.sha256()
+    try:
+        with saved.open("xb") as target:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > get_settings().upload_max_bytes:
+                    raise PlatformError("UPLOAD_TOO_LARGE", "文件超过上传大小限制", http_status=413)
+                digest.update(chunk)
+                target.write(chunk)
+        content_hash = digest.hexdigest()
 
-    fmt = detect_format(saved.name)
-    dsv = DatasetVersion(
-        dataset_name=dataset_name,
-        source_type="upload",
-        source_id=saved.name,
-        created_at=utcnow(),
-    )
-    db.add(dsv)
-    db.commit()
-    db.refresh(dsv)
+        def create_resource():
+            dsv = DatasetVersion(dataset_name=dataset_name, source_type="upload", source_id=saved.name,
+                                 content_hash=content_hash, created_at=utcnow())
+            db.add(dsv)
+            db.flush()
+            return {"dataset_version_id": dsv.dataset_version_id, "source": "upload", "file_path": str(saved),
+                    "format": fmt, "content_hash": content_hash}, dsv.dataset_version_id
 
-    input_refs = {
-        "dataset_version_id": dsv.dataset_version_id,
-        "source": "upload",
-        "file_path": str(saved),
-        "format": fmt,
-    }
-    task = dispatch_task(db, TaskType.DATA_INGESTION.value, input_refs, dsv.dataset_version_id)
-    return DatasetTaskResponse(dataset=dsv, task=task)
+        task = dispatch_task(db, TaskType.DATA_INGESTION.value, None, context=context,
+                             payload={"dataset_name": dataset_name, "format": fmt, "sha256": content_hash},
+                             resource_factory=create_resource)
+        if task.input_refs["file_path"] != str(saved):
+            saved.unlink(missing_ok=True)  # Duplicate HTTP retry: retain only the original accepted file.
+        return DatasetTaskResponse(dataset=db.get(DatasetVersion, task.dataset_version_id), task=task)
+    except BaseException:
+        db.rollback()
+        # Preserve files whose task was already accepted (e.g. eager business failure).
+        if not db.scalar(select(DatasetVersion.dataset_version_id).where(DatasetVersion.source_id == saved.name)):
+            saved.unlink(missing_ok=True)
+        raise
 
 
 @router.get("", response_model=DatasetListOut)
@@ -256,10 +276,11 @@ def get_entities(dsv_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{dsv_id}/graph", status_code=202, response_model=DatasetTaskResponse)
-def build_graph(dsv_id: str, db: Session = Depends(get_db)):
+def build_graph(dsv_id: str, db: Session = Depends(get_db),
+                context: SubmissionContext = Depends(submission_context)):
     dsv = _get_dsv_or_404(db, dsv_id)
     input_refs = {"dataset_version_id": dsv_id}
-    task = dispatch_task(db, TaskType.GRAPH_BUILD.value, input_refs, dsv_id)
+    task = dispatch_task(db, TaskType.GRAPH_BUILD.value, input_refs, dsv_id, context=context)
     return DatasetTaskResponse(dataset=dsv, task=task)
 
 

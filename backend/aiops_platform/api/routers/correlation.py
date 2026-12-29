@@ -25,6 +25,7 @@ from ..schemas import (
     TaskRunOut,
 )
 from .tasks import dispatch_task
+from ...tasks.submission import SubmissionContext, submission_context
 
 router = APIRouter(prefix="/api/correlation", tags=["correlation"])
 
@@ -42,7 +43,8 @@ def _run_or_404(db: Session, run_id: str) -> CorrelationRun:
 
 
 @router.post("/runs", status_code=202, response_model=TaskRunOut)
-def create_correlation_run(req: CorrelationRunCreate, db: Session = Depends(get_db)):
+def create_correlation_run(req: CorrelationRunCreate, db: Session = Depends(get_db),
+                         context: SubmissionContext = Depends(submission_context)):
     det_run = db.get(DetectionRun, req.detection_run_id)
     if det_run is None:
         raise PlatformError(
@@ -56,6 +58,7 @@ def create_correlation_run(req: CorrelationRunCreate, db: Session = Depends(get_
         TaskType.ROOT_CAUSE_ANALYSIS.value,
         {"detection_run_id": req.detection_run_id},
         dataset_version_id=det_run.dataset_version_id,
+        context=context,
     )
 
 

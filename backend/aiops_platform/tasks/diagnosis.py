@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from ..db.session import persist
+
 from ..core.enums import ErrorCategory, TaskStatus
 from ..core.errors import PlatformError
 from ..core.time import utcnow
@@ -85,7 +87,7 @@ def _diagnosis_business(db: Session, task: TaskRun) -> tuple[str | None, dict]:
         finished_at=utcnow(),
     )
     db.add(dr)
-    db.commit()
+    persist(db)
     db.refresh(dr)
 
     return final.get("business_result_code"), {

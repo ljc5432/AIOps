@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/topology.test.ts"
+    "test": "node --experimental-strip-types --test tests/topology.test.ts tests/reliability.test.mjs"
   },
   "dependencies": {
     "cytoscape": "^3.35.0",
@@ -18,6 +18,7 @@
   "devDependencies": {
     "@types/cytoscape": "^3.21.9",
     "@vitejs/plugin-vue": "^5.0.0",
+    "esbuild": "^0.21.5",
     "typescript": "^5.4.0",
     "vite": "^5.2.0",
     "vue-tsc": "^2.0.0"

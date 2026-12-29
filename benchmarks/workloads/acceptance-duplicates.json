@@ -1,0 +1,7 @@
+{
+  "version": 1, "name": "acceptance-concurrent-idempotent-retries",
+  "duration_s": 5, "rate_per_s": 40, "max_in_flight": 64,
+  "request_timeout_s": 10, "drain_timeout_s": 20, "poll_interval_s": 1,
+  "seed": 20261227,
+  "operations": [{"kind": "duplicate_submit", "weight": 1}]
+}

@@ -55,7 +55,7 @@ def main():
         port = reservation.getsockname()[1]
     base_url = f"http://127.0.0.1:{port}"
     processes = []
-    with (output / "server.log").open("w", encoding="utf-8") as api_log, (output / "worker.log").open("w", encoding="utf-8") as worker_log:
+    with (output / "server.log").open("w", encoding="utf-8") as api_log, (output / "worker.log").open("w", encoding="utf-8") as worker_log, (output / "maintenance.log").open("w", encoding="utf-8") as maintenance_log:
         def spawn(arguments, log):
             process = subprocess.Popen([sys.executable, "-m", *arguments], cwd=root / "backend", env=env,
                 stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
@@ -83,6 +83,7 @@ def main():
                                    stdout=probe_log, stderr=probe_log, timeout=90, check=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             worker = spawn(["scripts.concurrency.native_worker"], worker_log)
+            spawn(["aiops_platform.tasks.maintenance", "--interval", "0.5"], maintenance_log)
             # Wait for the actual worker's broker connection/ready marker.
             import redis
             broker = redis.Redis(host="127.0.0.1", port=16379, db=1, socket_timeout=2)

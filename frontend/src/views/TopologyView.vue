@@ -10,7 +10,7 @@ import {
   type GraphSnapshot,
 } from '../api/datasets'
 import { getRunResults, listRuns, type DetectionResult, type DetectionRun } from '../api/detection'
-import { getTask, type TaskRun } from '../api/tasks'
+import { startTaskPolling } from '../utils/taskPolling'
 import { shortId, statusMeta } from '../utils/format'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -44,6 +44,7 @@ const canvas = ref<InstanceType<typeof TopologyCanvas> | null>(null)
 
 const building = ref(false)
 const buildStatus = ref('')
+const interruptedTaskId = ref('')
 
 const entityLabels = ref<Map<string, string>>(new Map())
 const detectionResults = ref<Map<string, DetectionResult>>(new Map())
@@ -69,16 +70,11 @@ interface SelectedEdge {
 const selectedNode = ref<SelectedNode | null>(null)
 const selectedEdge = ref<SelectedEdge | null>(null)
 
-let pollTimer: number | null = null
+let cancelPolling: (() => void) | null = null
 let graphToken = 0
 let runToken = 0
 
-function stopPolling() {
-  if (pollTimer !== null) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
+function stopPolling() { cancelPolling?.(); cancelPolling = null }
 
 onUnmounted(() => {
   ++graphToken
@@ -252,38 +248,32 @@ async function loadGraph() {
 
 function pollTask(taskId: string) {
   stopPolling()
+  interruptedTaskId.value = ''
+  building.value = true
   buildStatus.value = '图构建任务运行中…'
-  const timer = window.setInterval(async () => {
-    try {
-      const t: TaskRun = await getTask(taskId)
-      if (timer !== pollTimer) return
-      if (TERMINAL.has(t.status)) {
-        stopPolling()
-        building.value = false
-        if (t.status === 'SUCCEEDED' || t.status === 'PARTIAL_SUCCEEDED') {
-          await loadGraph()
-        } else if (t.status === 'FAILED') {
-          buildStatus.value = ''
-          graphError.value = t.error_summary || '图构建任务失败'
-        } else {
-          buildStatus.value = ''
-          graphError.value = `图构建任务结束：${statusMeta(t.status).label}`
-        }
-      }
-    } catch (e) {
-      if (timer !== pollTimer) return
-      stopPolling()
-      building.value = false
+  cancelPolling = startTaskPolling(taskId, async (task) => {
+    if (!TERMINAL.has(task.status)) return
+    stopPolling()
+    building.value = false
+    if (task.status === 'SUCCEEDED' || task.status === 'PARTIAL_SUCCEEDED') {
+      await loadGraph()
+    } else {
       buildStatus.value = ''
-      graphError.value = (e as Error).message
+      graphError.value = task.error_summary || `图构建任务结束：${statusMeta(task.status).label}`
     }
-  }, 1000)
-  pollTimer = timer
+  }, (error) => {
+    stopPolling()
+    building.value = false
+    buildStatus.value = ''
+    interruptedTaskId.value = taskId
+    graphError.value = error.message + '；任务已受理，请继续查询进度。'
+  })
 }
 
 async function onBuildGraph() {
   const id = selectedDatasetId.value
   if (!id || building.value) return
+  if (interruptedTaskId.value) { pollTask(interruptedTaskId.value); return }
   const token = graphToken
   building.value = true
   buildStatus.value = '已触发图构建…'
@@ -291,6 +281,7 @@ async function onBuildGraph() {
   try {
     const created = await buildGraph(id)
     if (token !== graphToken) return
+    if (!created.task) throw new Error('构图响应缺少任务，请在任务中心检查状态')
     pollTask(created.task.task_id)
   } catch (e) {
     if (token !== graphToken) return
@@ -301,6 +292,7 @@ async function onBuildGraph() {
 }
 
 function onDatasetChange(id: string) {
+  interruptedTaskId.value = ''
   selectedDatasetId.value = id
   loadGraph()
 }
@@ -384,7 +376,7 @@ function selectEdge(index: number) {
       <label><span>叠加检测结果</span><select :value="selectedRunId" :disabled="!graph" aria-label="叠加检测结果" @change="onSelectRun(($event.target as HTMLSelectElement).value)"><option value="">不叠加 · 全部未判定</option><option v-for="run in filteredRuns" :key="run.detection_run_id" :value="run.detection_run_id">{{ run.detector_key || '检测运行' }} · {{ shortId(run.detection_run_id) }}</option></select></label>
       <div class="context-note"><TopologyIcon name="info" :size="15" /><span>{{ runLoading ? '正在读取检测结果…' : selectedRunId && !runError ? '任一时间窗异常，节点即标记为异常' : '选择检测运行后显示节点状态' }}</span></div>
     </div>
-    <div v-if="graphError || runError" class="topology-error" role="alert"><TopologyIcon name="info" /><span>{{ graphError || runError }}</span><button v-if="graphError && selectedDatasetId" type="button" @click="loadGraph">重新加载</button></div>
+    <div v-if="graphError || runError" class="topology-error" role="alert"><TopologyIcon name="info" /><span>{{ graphError || runError }}</span><button v-if="interruptedTaskId" type="button" @click="pollTask(interruptedTaskId)">继续查询已受理任务</button><button v-else-if="graphError && selectedDatasetId" type="button" @click="loadGraph">重新加载</button></div>
     <div v-if="graphLoading" class="topology-placeholder" role="status"><span class="loading-line"></span><h3>正在读取服务拓扑</h3><p>加载节点、依赖关系与实体名称…</p></div>
     <div v-else-if="graphNotFound" class="topology-placeholder"><TopologyIcon name="graph" :size="34" /><h3>这个数据集还没有拓扑快照</h3><p>根据已导入的数据构建节点与依赖关系，完成后会自动显示。</p><button class="primary-action" type="button" :disabled="building" @click="onBuildGraph">{{ building ? '构建中…' : '构建服务拓扑' }}</button><p v-if="buildStatus" role="status">{{ buildStatus }}</p></div>
     <div v-else-if="graph" class="topology-workspace">

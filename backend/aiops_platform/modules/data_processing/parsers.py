@@ -63,3 +63,26 @@ def parse_file(path, fmt: str | None = None) -> list[dict]:
     if parser is None:
         raise ValueError(f"unsupported format: {fmt!r} for {path}")
     return parser(path)
+
+
+def iter_record_batches(path, fmt: str | None = None, batch_size: int = 1000):
+    """CSV/JSONL/Parquet stay bounded; JSON retains its whole-file parser."""
+    from itertools import islice
+
+    fmt = (fmt or detect_format(path) or "").lower()
+    batch_size = max(1, batch_size)
+    if fmt == "parquet":
+        import pyarrow.parquet as pq
+        for batch in pq.ParquetFile(path).iter_batches(batch_size=batch_size):
+            yield batch.to_pylist()
+        return
+    if fmt in {"csv", "jsonl"}:
+        with open(path, encoding="utf-8-sig", newline="") as stream:
+            rows = (csv.DictReader(stream) if fmt == "csv" else
+                    (json.loads(line) for line in stream if line.strip()))
+            while batch := list(islice(rows, batch_size)):
+                yield batch
+        return
+    rows = parse_file(path, fmt)
+    for start in range(0, len(rows), batch_size):
+        yield rows[start:start + batch_size]

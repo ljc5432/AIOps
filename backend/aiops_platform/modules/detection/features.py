@@ -27,12 +27,14 @@ def build_feature_block(
     window_end: datetime | None = None,
 ) -> FeatureBlock:
     """查询 dataset_version 的标准化指标，构建 entity×time 特征块。"""
-    stmt = select(MetricRecord).where(MetricRecord.dataset_version_id == dataset_version_id)
+    # Read only the four feature columns; avoid materializing one ORM object per raw sample.
+    stmt = select(MetricRecord.entity_id, MetricRecord.event_time, MetricRecord.metric_name,
+                  MetricRecord.metric_value).where(MetricRecord.dataset_version_id == dataset_version_id)
     if window_start is not None:
         stmt = stmt.where(MetricRecord.event_time >= window_start)
     if window_end is not None:
         stmt = stmt.where(MetricRecord.event_time <= window_end)
-    rows = db.scalars(stmt.order_by(MetricRecord.event_time)).all()
+    rows = db.execute(stmt.execution_options(yield_per=1000))
 
     entity_set: set[str] = set()
     time_set: set[datetime] = set()

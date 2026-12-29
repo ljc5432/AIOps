@@ -1,7 +1,6 @@
 import { http } from './client'
 import type { TaskRun } from './tasks'
 
-const BASE = import.meta.env.VITE_API_BASE || ''
 
 export interface DatasetVersion {
   dataset_version_id: string
@@ -15,7 +14,7 @@ export interface DatasetVersion {
 
 export interface DatasetTaskResponse {
   dataset: DatasetVersion
-  task: TaskRun
+  task: TaskRun | null
 }
 
 export interface DatasetList {
@@ -118,10 +117,7 @@ export async function uploadDataset(file: File, datasetName: string): Promise<Da
   const form = new FormData()
   form.append('file', file)
   form.append('dataset_name', datasetName)
-  const res = await fetch(`${BASE}/api/datasets/upload`, { method: 'POST', body: form })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data?.error?.message || `上传失败: ${res.status}`)
-  return data as DatasetTaskResponse
+  return http<DatasetTaskResponse>('/api/datasets/upload', { method: 'POST', body: form })
 }
 
 export function listDatasets(): Promise<DatasetList> {

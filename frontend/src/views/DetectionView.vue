@@ -29,7 +29,7 @@ const labelFilter = ref('')
 
 const selectedDataset = ref('')
 const selectedDetector = ref('')
-const { creating, createError: error, submit } = useTaskPolling('检测', onCompleted)
+const { creating, createError: error, interrupted, submit } = useTaskPolling('检测', onCompleted)
 const resultsError = ref('')
 const loadingResults = ref(false)
 let taskVersion = 0
@@ -310,7 +310,7 @@ onMounted(loadAll)
           </option>
         </select>
       </label>
-      <button @click="onCreate" :disabled="creating">{{ creating ? '执行中…' : '创建并执行检测' }}</button>
+      <button @click="onCreate" :disabled="creating">{{ creating ? '执行中…' : interrupted ? '继续查询已受理任务' : '创建并执行检测' }}</button>
       <p v-if="error" class="err">{{ error }}</p>
     </div>
 

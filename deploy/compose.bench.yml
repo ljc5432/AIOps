@@ -18,8 +18,11 @@ x-runtime: &runtime
     CELERY_RESULT_BACKEND: redis://redis:6379/2
     DATA_DIR: /bench-data
     BENCH_WORKER_CONCURRENCY: ${BENCH_WORKER_CONCURRENCY:-2}
-    DB_POOL_SIZE: "10"
-    DB_MAX_OVERFLOW: "20"
+    DB_POOL_SIZE: "2"
+    DB_MAX_OVERFLOW: "0"
+    TASK_BACKLOG_GLOBAL: "100"
+    TASK_BACKLOG_PER_USER: "60"
+    TASK_BACKLOG_PER_TYPE: "50"
     LOG_FORMAT: json
     OPENBLAS_NUM_THREADS: "1"
     OMP_NUM_THREADS: "1"
@@ -32,6 +35,7 @@ x-runtime: &runtime
 services:
   mysql:
     image: mysql:8.0
+    command: [--innodb-buffer-pool-size=256M, --innodb-io-capacity=1000]
     environment:
       MYSQL_DATABASE: aiops_bench
       MYSQL_USER: bench
@@ -59,6 +63,9 @@ services:
       retries: 20
   backend:
     <<: *runtime
+    environment:
+      <<: *environment
+      DB_POOL_SIZE: "8"
     command: [uvicorn, scripts.concurrency.bench_app:app, --host, 0.0.0.0, --port, "8000", --workers, "1"]
     ports: ["127.0.0.1:18080:8000"]
     depends_on:
@@ -71,7 +78,43 @@ services:
       retries: 30
   worker:
     <<: *runtime
-    command: [sh, -c, 'exec celery -A aiops_platform.tasks.celery_app worker --loglevel=warning --pool=prefork --concurrency=$${BENCH_WORKER_CONCURRENCY}']
+    command: [sh, -c, 'exec celery -A aiops_platform.tasks.celery_app worker -n compute@%h -Q compute --loglevel=warning --pool=prefork --concurrency=$${BENCH_WORKER_CONCURRENCY}']
+    depends_on:
+      backend: {condition: service_healthy}
+  worker-control:
+    <<: *runtime
+    command: [celery, -A, aiops_platform.tasks.celery_app, worker, -n, "control@%h", -Q, control, --pool=prefork, --concurrency=1, --loglevel=warning]
+    cpus: 0.5
+    mem_limit: 512m
+    depends_on:
+      backend: {condition: service_healthy}
+  worker-ingestion:
+    <<: *runtime
+    command: [celery, -A, aiops_platform.tasks.celery_app, worker, -n, "ingestion@%h", -Q, ingestion, --pool=prefork, --concurrency=1, --loglevel=warning]
+    cpus: 1
+    mem_limit: 1g
+    depends_on:
+      backend: {condition: service_healthy}
+  worker-diagnosis:
+    <<: *runtime
+    command: [celery, -A, aiops_platform.tasks.celery_app, worker, -n, "diagnosis@%h", -Q, diagnosis, --pool=prefork, --concurrency=1, --loglevel=warning]
+    cpus: 0.5
+    mem_limit: 512m
+    depends_on:
+      backend: {condition: service_healthy}
+  maintenance:
+    <<: *runtime
+    command: [python, -m, aiops_platform.tasks.maintenance, --interval, "0.5"]
+    cpus: 0.5
+    mem_limit: 512m
+    depends_on:
+      backend: {condition: service_healthy}
+  task-metrics:
+    <<: *runtime
+    command: [python, -m, aiops_platform.tasks.metrics_exporter, --host, "0.0.0.0"]
+    cpus: 0.25
+    mem_limit: 256m
+    ports: ["127.0.0.1:19101:9101"]
     depends_on:
       backend: {condition: service_healthy}
 networks:

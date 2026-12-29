@@ -7,6 +7,7 @@ x-logging: &default-logging
 services:
   mysql:
     image: mysql:8.0
+    command: ["--innodb-buffer-pool-size=${MYSQL_BUFFER_POOL_SIZE:-256M}", "--innodb-io-capacity=${MYSQL_IO_CAPACITY:-1000}"]
     restart: unless-stopped
     logging: *default-logging
     environment:
@@ -110,9 +111,15 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?ADMIN_INITIAL_PASSWORD is required}
-      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
-      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-0}
       DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-1800}
+      TASK_BACKLOG_GLOBAL: ${TASK_BACKLOG_GLOBAL:-100}
+      TASK_BACKLOG_PER_USER: ${TASK_BACKLOG_PER_USER:-60}
+      TASK_BACKLOG_PER_TYPE: ${TASK_BACKLOG_PER_TYPE:-50}
+      TASK_RETRY_AFTER_SECONDS: ${TASK_RETRY_AFTER_SECONDS:-3}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-5}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-67108864}
     ports:
       # 仅回环暴露，外部统一经 nginx 反代访问
       - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
@@ -139,13 +146,13 @@ services:
         limits:
           memory: ${BACKEND_MEM_LIMIT:-1536m}
 
-  worker:
+  worker: &worker
     build:
       context: ..
       dockerfile: deploy/backend.Dockerfile
     restart: unless-stopped
     logging: *default-logging
-    environment:
+    environment: &worker-environment
       APP_ENV: ${APP_ENV:-prod}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -159,7 +166,24 @@ services:
       EMBEDDING_MODEL_PATH: ${EMBEDDING_MODEL_PATH:-}
       EMBEDDING_DIM: ${EMBEDDING_DIM:-512}
       LLM_API_KEY: ${LLM_API_KEY:-}
-    command: celery -A aiops_platform.tasks.celery_app worker --loglevel=info
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      DB_POOL_SIZE: ${WORKER_DB_POOL_SIZE:-2}
+      DB_MAX_OVERFLOW: "0"
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-5}
+      DATA_DIR: ${DATA_DIR:-data/staging}
+      INGESTION_BATCH_SIZE: ${INGESTION_BATCH_SIZE:-1000}
+      TASK_LEASE_SECONDS: ${TASK_LEASE_SECONDS:-30}
+      TASK_HEARTBEAT_SECONDS: ${TASK_HEARTBEAT_SECONDS:-5}
+      TASK_MAX_ATTEMPTS: ${TASK_MAX_ATTEMPTS:-3}
+      TASK_MAX_RUNTIME_SECONDS: ${TASK_MAX_RUNTIME_SECONDS:-600}
+      TASK_REPUBLISH_SECONDS: ${TASK_REPUBLISH_SECONDS:-30}
+      TASK_PUBLISH_TIMEOUT_SECONDS: ${TASK_PUBLISH_TIMEOUT_SECONDS:-2}
+      TASK_RETRY_AFTER_SECONDS: ${TASK_RETRY_AFTER_SECONDS:-3}
+    command: celery -A aiops_platform.tasks.celery_app worker -n compute@%h -Q compute --concurrency=${COMPUTE_CONCURRENCY:-2} --loglevel=info
     volumes:
       - ./models:/opt/models:ro
       - backend_data:/app/data
@@ -183,6 +207,53 @@ services:
       resources:
         limits:
           memory: ${WORKER_MEM_LIMIT:-3g}
+
+  worker-control:
+    <<: *worker
+    command: celery -A aiops_platform.tasks.celery_app worker -n control@%h -Q control --concurrency=1 --loglevel=info
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  worker-ingestion:
+    <<: *worker
+    command: celery -A aiops_platform.tasks.celery_app worker -n ingestion@%h -Q ingestion --concurrency=1 --loglevel=info
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  worker-diagnosis:
+    <<: *worker
+    command: celery -A aiops_platform.tasks.celery_app worker -n diagnosis@%h -Q diagnosis --concurrency=1 --loglevel=info
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  maintenance:
+    <<: *worker
+    command: python -m aiops_platform.tasks.maintenance
+    healthcheck:
+      disable: true
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  task-metrics:
+    <<: *worker
+    command: python -m aiops_platform.tasks.metrics_exporter --host 0.0.0.0
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256m
 
   # 一次性 seed：导入预置数据集 + 知识库语料。默认不随 up 执行，
   # 需要时显式启用：docker compose --profile seed run --rm seed

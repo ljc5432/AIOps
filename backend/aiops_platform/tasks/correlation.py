@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from ..db.session import persist
+
 from ..core.enums import BusinessResultCode
 from ..core.time import utcnow
 from ..db.models import TaskRun
@@ -61,7 +63,7 @@ def _correlation_business(db: Session, task: TaskRun) -> tuple[str | None, dict]
         # AC7：无异常 → 不产出事件/候选，终态 SUCCEEDED + NO_ROOT_CAUSE_CANDIDATE
         run.finished_at = utcnow()
         run.result_summary = {"events": 0, "candidates": 0}
-        db.commit()
+        persist(db)
         return BusinessResultCode.NO_ROOT_CAUSE_CANDIDATE.value, {
             "correlation_run_id": run.correlation_run_id,
             "detection_run_id": detection_run_id,
@@ -135,7 +137,7 @@ def _correlation_business(db: Session, task: TaskRun) -> tuple[str | None, dict]
 
     run.finished_at = utcnow()
     run.result_summary = {"events": len(events), "candidates": len(candidates)}
-    db.commit()
+    persist(db)
 
     return None, {
         "correlation_run_id": run.correlation_run_id,

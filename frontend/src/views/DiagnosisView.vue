@@ -34,7 +34,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 
 const selectedCrun = ref('')
-const { creating, createError, submit } = useTaskPolling('诊断', loadAll)
+const { creating, createError, interrupted, submit } = useTaskPolling('诊断', loadAll)
 const exporting = ref(false)
 const exportError = ref('')
 let listVersion = 0
@@ -238,7 +238,7 @@ onMounted(loadAll)
           </select>
         </label>
         <button @click="onCreate" :disabled="creating || !selectedCrun">
-          {{ creating ? '诊断中…' : '触发诊断' }}
+          {{ creating ? '诊断中…' : interrupted ? '继续查询已受理任务' : '触发诊断' }}
         </button>
         <span v-if="createError" class="err">{{ createError }}</span>
       </div>

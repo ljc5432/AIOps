@@ -1,7 +1,10 @@
 """Stage 1 任务：数据导入（DATA_INGESTION）与按需图构建（GRAPH_BUILD）。"""
 from pathlib import Path
+import hashlib
 
 from sqlalchemy.orm import Session
+
+from ..db.session import persist
 
 from ..config import get_settings
 from ..core.enums import BusinessResultCode
@@ -11,7 +14,7 @@ from ..modules.data_ingestion.preset_adapter import ingest_core_scenario, ingest
 from ..modules.data_processing import standardizer as sz
 from ..modules.data_processing.entity_resolver import EntityResolver
 from ..modules.data_processing.graph_builder import build_service_topology
-from ..modules.data_processing.parsers import parse_file
+from ..modules.data_processing.parsers import iter_record_batches
 from .base import execute_managed_task
 from .celery_app import celery_app
 
@@ -40,7 +43,15 @@ def _disposition_to_code(disposition: str) -> str:
     return BusinessResultCode.INGESTION_COMPLETE.value
 
 
-def _ingest_upload(db: Session, dataset_version_id: str, file_path: str, fmt: str | None) -> dict:
+def _ingest_upload(db: Session, dataset_version_id: str, file_path: str, fmt: str | None,
+                   content_hash: str | None = None) -> dict:
+    if content_hash:
+        digest = hashlib.sha256()
+        with open(file_path, "rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() != content_hash:
+            raise ValueError("Uploaded content digest does not match the accepted immutable file")
     resolver = EntityResolver(db, dataset_version_id, source_id=dataset_version_id)
     batch = IngestionBatch(
         dataset_version_id=dataset_version_id,
@@ -52,13 +63,22 @@ def _ingest_upload(db: Session, dataset_version_id: str, file_path: str, fmt: st
     )
     db.add(batch)
     db.flush()
-    records = parse_file(file_path, fmt)
-    mres = sz.ingest_metrics(db, resolver, dataset_version_id, batch.batch_id, records)
-    batch.record_count = mres["count"]
-    batch.quality_status = mres["disposition"]
-    batch.quality_summary = mres["quality"]["summary"]
-    db.commit()
-    return {"batch_id": batch.batch_id, "count": mres["count"], "disposition": mres["disposition"]}
+    seen, count, offset = set(), 0, 0
+    summary = {"total": 0, "valid": 0, "invalid_timestamps": 0, "duplicates_removed": 0, "blocked": False}
+    dispositions = set()
+    for records in iter_record_batches(file_path, fmt, get_settings().ingestion_batch_size):
+        result = sz.ingest_metrics(db, resolver, dataset_version_id, batch.batch_id, records,
+                                   seen=seen, row_offset=offset)
+        count += result["count"]
+        offset += result["quality"]["summary"]["total"]
+        dispositions.add(result["disposition"])
+        for key, value in result["quality"]["summary"].items():
+            summary[key] = (summary[key] or value) if key == "blocked" else summary[key] + value
+        db.flush()
+    disposition = "OK" if dispositions == {"OK"} else ("PARTIAL" if count else "BLOCKED")
+    batch.record_count, batch.quality_status, batch.quality_summary = count, disposition, summary
+    persist(db)
+    return {"batch_id": batch.batch_id, "count": count, "disposition": disposition}
 
 
 def _ingestion_business(db: Session, task: TaskRun) -> tuple[str, dict]:
@@ -79,7 +99,7 @@ def _ingestion_business(db: Session, task: TaskRun) -> tuple[str, dict]:
         file_path = refs.get("file_path")
         if not file_path:
             raise ValueError("upload 缺少 file_path")
-        up = _ingest_upload(db, dsv, file_path, refs.get("format"))
+        up = _ingest_upload(db, dsv, file_path, refs.get("format"), refs.get("content_hash"))
         summary = {
             "dataset_version_id": dsv,
             "batch_id": up["batch_id"],

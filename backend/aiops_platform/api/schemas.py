@@ -48,7 +48,7 @@ class TaskListOut(BaseModel):
 # ---------------- Stage 1: 数据集与标准化数据 ----------------
 
 class DatasetCreateRequest(BaseModel):
-    dataset_name: str
+    dataset_name: str = Field(min_length=1, max_length=128)
     version: str | None = None
     source_type: str | None = None
     # 预置场景：core_scenario / rcaeval；为空表示纯登记（不自动导入）
@@ -77,7 +77,7 @@ class DatasetListOut(BaseModel):
 
 class DatasetTaskResponse(BaseModel):
     dataset: DatasetVersionOut
-    task: TaskRunOut
+    task: TaskRunOut | None
 
 
 class QualityIssueOut(BaseModel):

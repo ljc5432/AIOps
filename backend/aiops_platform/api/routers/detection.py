@@ -21,6 +21,7 @@ from ..schemas import (
     TaskRunOut,
 )
 from .tasks import dispatch_task
+from ...tasks.submission import SubmissionContext, submission_context
 
 router = APIRouter(prefix="/api/detection", tags=["detection"])
 
@@ -44,7 +45,8 @@ def list_detectors():
 
 
 @router.post("/runs", status_code=202, response_model=TaskRunOut)
-def create_detection_run(req: DetectionRunCreate, db: Session = Depends(get_db)):
+def create_detection_run(req: DetectionRunCreate, db: Session = Depends(get_db),
+                         context: SubmissionContext = Depends(submission_context)):
     input_refs: dict = {
         "dataset_version_id": req.dataset_version_id,
         "detector_key": req.detector_key,
@@ -55,7 +57,7 @@ def create_detection_run(req: DetectionRunCreate, db: Session = Depends(get_db))
     if req.window_end is not None:
         input_refs["window_end"] = req.window_end.isoformat()
     return dispatch_task(
-        db, TaskType.DETECTION.value, input_refs, dataset_version_id=req.dataset_version_id
+        db, TaskType.DETECTION.value, input_refs, dataset_version_id=req.dataset_version_id, context=context
     )
 
 

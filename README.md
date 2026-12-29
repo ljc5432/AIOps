@@ -70,7 +70,7 @@
 | 可解释的候选排序 | 综合依赖关系、异常先后、强度和持续时间打分，输出各项依据 | [ranker.py](backend/aiops_platform/modules/correlation/ranker.py) |
 | 图流程诊断 | LangGraph 编排证据收集、候选分析与报告生成 | [diagnosis](backend/aiops_platform/modules/diagnosis) |
 | Runbook 检索与问答 | 文档分块、向量检索、上下文组装与来源引用 | [knowledge](backend/aiops_platform/modules/knowledge) / [conversation](backend/aiops_platform/modules/conversation) |
-| 异步任务与追踪 | Celery 执行导入、检测、关联与诊断，统一记录状态和错误 | [tasks](backend/aiops_platform/tasks) |
+| 异步任务与并发治理 | 请求幂等、原子准入、事务 outbox、租约恢复、fencing 与分队列 Celery；批量导入和检测写入 | [tasks](backend/aiops_platform/tasks) |
 | 可视化工作台 | 质量报告、时间序列、拓扑与诊断结果；拓扑支持有向依赖布局、状态叠加和上下游追踪 | [frontend](frontend/src) |
 
 根因输出是辅助排查的候选排序，仍需结合现场信息核实。报告保留待确认项，帮助区分已有证据和后续检查。
@@ -82,8 +82,11 @@ flowchart LR
     UI[Vue 3 工作台] --> N[Nginx]
     N --> API[FastAPI]
     API --> DB[(MySQL)]
-    API --> R[(Redis)]
-    R --> W[Celery Worker]
+    DB --> MT[Outbox 发布 / 租约恢复]
+    MT --> R[(Redis)]
+    R --> W[分队列 Celery Worker]
+    W --> DB
+    DB --> PM[跨进程任务指标]
     D[指标 / 日志 / 事件 / 拓扑] --> P[解析与标准化]
     W --> P
     P --> AD[异常检测]
@@ -143,9 +146,18 @@ docker compose --profile seed run --rm seed
 
 ## 验证与边界
 
-[GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建与拓扑布局测试。布局测试覆盖分支、环路、自环、孤立节点及 API 返回顺序变化。后端测试使用内存 SQLite 与同步任务模式；真实 MySQL、Redis、Qdrant 和外部模型的联通性需要部署后另行验收。
+[GitHub Actions](https://github.com/ljc5432/AIOps/actions/workflows/ci.yml) 对后端执行 pytest，对前端执行构建、拓扑布局、网络重试与轮询测试。后端单测使用 SQLite 和同步任务；分布式验收另用受资源限制的 Linux / MySQL / Redis / Celery prefork。真实 Qdrant 与外部模型需单独验收。
 
-并发评估工具包含固定种子的合成指标、突发提交、重复请求、读写混合、导入竞争和检测任务场景，以及独立的 MySQL / Redis / Celery 环境。已修复检测器首次登记竞争和长异常导致失败状态保存失败的问题；报告分别统计请求接收率、任务完成率、排队与执行耗时，尚未声明生产吞吐量或提升比例。见 [并发评估与优化计划](docs/CONCURRENCY.md)。
+并发评估工具提供固定种子数据、三轮只读 / 混合负载、超载保护和真实故障注入；分别统计受理、完成、排队和总耗时。实现与复现步骤见 [并发治理](docs/CONCURRENCY.md)，实测指标见 [量化报告](benchmarks/baselines/concurrency-v2-results.md)。容量仅覆盖报告中的直连 API、资源和数据规模；不据此声明公网或外部模型吞吐量，也不与旧 Windows 环境计算提升比例。
+
+| 2026-12-29 独立 Linux 实测 | 结果 |
+| --- | --- |
+| 50 次列表查询/s，每轮 30 秒，3 轮 | 4,500 次全部成功，HTTP p95 17.34–18.07 ms |
+| 20 主请求/s，每轮 60 秒，3 轮；54,000 行检测与查询混合 | 162 个检测任务全部成功，排队 p95 0.55–0.69 s，端到端 p95 1.40–1.73 s |
+| 200 次同键重试 | 仅 1 个逻辑任务 |
+| 360,000 行导入中杀掉 Worker | 自动第 2 次尝试成功，精确导入 360,000 行，恢复 63.18 s |
+
+混合负载每轮实际为 54 次检测提交与 1,146 次查询，20 主请求/s 不表示每秒完成 20 个检测。API 配额为 2 CPU / 2 GiB，compute 同配额、prefork 并发 2；完整配额、失败实验及故障结果见上述报告。
 
 ~~~powershell
 # 已安装后端依赖的 Python 环境

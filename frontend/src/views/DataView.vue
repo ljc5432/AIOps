@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import BaseChart from '../components/BaseChart.vue'
-import { getTask, type TaskRun } from '../api/tasks'
+import { startTaskPolling } from '../utils/taskPolling'
 import { PALETTE, verticalGradient, type EChartsOption } from '../utils/chartTheme'
 import {
   buildGraph,
@@ -36,27 +36,29 @@ const filterEntity = ref('')
 const metricsLoading = ref(false)
 const focusMetric = ref('')
 
-let timer: number | null = null
-
-function stopPolling() {
-  if (timer !== null) {
-    clearInterval(timer)
-    timer = null
-  }
-}
-
+const busy = ref(false)
+const interruptedTaskId = ref('')
+let interruptedOnDone: (() => void | Promise<void>) | undefined
+let cancelPolling: (() => void) | null = null
+function stopPolling() { cancelPolling?.(); cancelPolling = null; busy.value = false }
 onUnmounted(stopPolling)
-
-function pollTask(taskId: string, onDone?: () => void) {
-  stopPolling()
-  timer = window.setInterval(async () => {
-    const t: TaskRun = await getTask(taskId)
-    if (TERMINAL.has(t.status)) {
-      stopPolling()
+function pollTask(taskId: string, onDone?: () => void | Promise<void>) {
+  cancelPolling?.()
+  interruptedTaskId.value = ''
+  interruptedOnDone = onDone
+  busy.value = true
+  cancelPolling = startTaskPolling(taskId, async (task) => {
+    if (!TERMINAL.has(task.status)) return
+    stopPolling()
+    if (task.status === 'SUCCEEDED' || task.status === 'PARTIAL_SUCCEEDED') {
       await refresh()
-      onDone?.()
-    }
-  }, 1000)
+      await onDone?.()
+    } else { error.value = task.error_summary || `任务结束：${task.status}` }
+  }, (failure) => {
+    cancelPolling?.(); cancelPolling = null
+    interruptedTaskId.value = taskId
+    error.value = `${failure.message}；任务已受理，请继续查询进度。`
+  })
 }
 
 async function refresh() {
@@ -69,28 +71,36 @@ async function refresh() {
 }
 
 async function importPreset() {
+  if (busy.value) return
+  busy.value = true
   error.value = ''
   try {
     const created = await createDataset({ dataset_name: 'core_scenario', preset_scenario: 'core_scenario' })
     selected.value = created.dataset
-    pollTask(created.task.task_id)
+    if (created.task) pollTask(created.task.task_id)
+    else { busy.value = false; await refresh() }
   } catch (e: unknown) {
+    busy.value = false
     error.value = (e as Error).message
   }
 }
 
 async function onUpload() {
+  if (busy.value) return
   error.value = ''
   const f = fileInput.value?.files?.[0]
   if (!f) {
     error.value = '请先选择文件'
     return
   }
+  busy.value = true
   try {
     const created = await uploadDataset(f, uploadName.value || 'upload')
     selected.value = created.dataset
-    pollTask(created.task.task_id)
+    if (created.task) pollTask(created.task.task_id)
+    else { busy.value = false; await refresh() }
   } catch (e: unknown) {
+    busy.value = false
     error.value = (e as Error).message
   }
 }
@@ -231,15 +241,18 @@ const qualityTotal = computed(() => {
 })
 
 async function onBuildGraph() {
-  if (!selected.value) return
+  if (!selected.value || busy.value) return
+  busy.value = true
   error.value = ''
   graph.value = null
   try {
     const created = await buildGraph(selected.value.dataset_version_id)
+    if (!created.task) throw new Error('构图响应缺少任务，请在任务中心检查状态')
     pollTask(created.task.task_id, async () => {
       graph.value = await getGraph(selected.value!.dataset_version_id)
     })
   } catch (e: unknown) {
+    busy.value = false
     error.value = (e as Error).message
   }
 }
@@ -251,16 +264,17 @@ refresh()
   <section>
     <h2>数据导入与查询</h2>
     <p v-if="error" class="err">{{ error }}</p>
+    <button v-if="interruptedTaskId" @click="pollTask(interruptedTaskId, interruptedOnDone)">继续查询已受理任务</button>
 
     <div class="panel">
       <h3>导入数据集</h3>
       <div class="row">
-        <button @click="importPreset" :disabled="!!timer">导入 core_scenario 预置数据集</button>
+        <button @click="importPreset" :disabled="busy">导入 core_scenario 预置数据集</button>
       </div>
       <div class="row">
         <input v-model="uploadName" placeholder="数据集名称" />
         <input ref="fileInput" type="file" accept=".csv,.json,.jsonl,.parquet" />
-        <button @click="onUpload" :disabled="!!timer">上传并导入</button>
+        <button @click="onUpload" :disabled="busy">上传并导入</button>
       </div>
     </div>
 
@@ -316,7 +330,7 @@ refresh()
         </table>
 
         <h4>服务拓扑图</h4>
-        <button @click="onBuildGraph" :disabled="!!timer">构建图快照</button>
+        <button @click="onBuildGraph" :disabled="busy">构建图快照</button>
         <p v-if="graph">节点 {{ graph.node_count }} / 边 {{ graph.edge_count }}</p>
       </div>
     </div>

@@ -44,11 +44,15 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env   # 按需修改
 .venv\Scripts\python.exe -m uvicorn aiops_platform.main:app --reload   # 后端 :8000
-# 另开终端：Celery worker
-.venv\Scripts\python.exe -m celery -A aiops_platform.tasks.celery_app worker --pool=solo --loglevel=info
+# 分别另开终端：维护进程、开发 Worker 与跨进程指标
+.venv\Scripts\python.exe -m aiops_platform.tasks.maintenance --interval 0.5
+.venv\Scripts\python.exe -m celery -A aiops_platform.tasks.celery_app worker -Q control,ingestion,compute,diagnosis --pool=solo --loglevel=info
+.venv\Scripts\python.exe -m aiops_platform.tasks.metrics_exporter
 ```
 
 健康检查：`GET http://localhost:8000/health`；OpenAPI：`/docs`。
+
+上述 solo Worker 仅用于 Windows 本地功能开发，所有任务共用一个执行槽。容量评估使用 Linux 的四队列独立 prefork Worker；生产部署和迁移要求见 [并发治理](../docs/CONCURRENCY.md)。提交返回 202 表示任务已持久化受理，任务和 outbox 同事务提交，维护进程负责发布及恢复；没有维护进程时不会正常消费新提交。
 
 ## 演示数据
 
@@ -70,11 +74,12 @@ cd backend
 ## 降级策略（开箱可用）
 
 - **LLM**：未设置 `LLM_API_KEY` 时，诊断自动降级为 `MockLLM`（离线跑通，reasoning 为模板文本）。
-- **Embedding**：`EMBEDDING_PROVIDER` 控制——`fake` 离线伪嵌入（检索非空但无语义质量）、`sentence` 真实模型、`auto` 尝试真实失败降级 fake（本地默认）。容器部署默认 `fake`，详见 `deploy/README.md`。
+- **Embedding**：`EMBEDDING_PROVIDER` 控制——`fake` 离线伪嵌入（检索非空但无语义质量）、`sentence` 真实模型、`auto` 尝试真实失败降级 fake（本地默认）。部署模板配置真实模型，需准备模型文件；只验证流程时可显式使用 fake，详见 [部署手册](../deploy/README.md)。
 
 ## 工程约定
 
-- 所有 DB 写入走任务状态机（`tasks/base.py` 的 `execute_managed_task`），保证可追溯。
+- 异步任务的业务写入走任务状态机（`tasks/base.py` 的 `execute_managed_task`），保证可追溯。
+- 托管任务内的业务写入使用 `db.session.persist(db)`，不得自行 commit；结果、终态和额度释放由带租约检查的最终事务统一提交。
 - 测试与真实运行数据隔离：测试用内存库，真实数据在 MySQL。
 - 不读写 `docs/.../expected/`，不导入 `thesis-code/`。
 - 业务代码（M1–M6）与集成/部署代码（M7/M8、`deploy/`）分层，改算法不影响部署配置。
