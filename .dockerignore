@@ -25,3 +25,4 @@ deploy/backups/
 backend/data/staging/
 *.docx
 *.pdf
+artifacts/concurrency/

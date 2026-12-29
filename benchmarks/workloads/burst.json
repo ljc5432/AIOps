@@ -1,0 +1,7 @@
+{
+  "version": 1, "name": "sample-submission-burst",
+  "duration_s": 10, "rate_per_s": 20, "max_in_flight": 32,
+  "request_timeout_s": 10, "drain_timeout_s": 120, "poll_interval_s": 2,
+  "seed": 20261227,
+  "operations": [{"kind": "sample_submit", "weight": 1}]
+}

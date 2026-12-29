@@ -1,0 +1,11 @@
+{
+  "version": 1, "name": "submissions-and-dashboard-reads",
+  "duration_s": 20, "rate_per_s": 15, "max_in_flight": 32,
+  "request_timeout_s": 10, "drain_timeout_s": 120, "poll_interval_s": 2,
+  "seed": 20261227,
+  "operations": [
+    {"kind": "sample_submit", "weight": 4},
+    {"kind": "task_list", "weight": 3, "limit": 20},
+    {"kind": "task_get", "weight": 3}
+  ]
+}

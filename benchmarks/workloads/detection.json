@@ -1,0 +1,10 @@
+{
+  "version": 1, "name": "repeated-detection-on-fixed-dataset",
+  "duration_s": 10, "rate_per_s": 2, "max_in_flight": 8,
+  "request_timeout_s": 20, "drain_timeout_s": 180, "poll_interval_s": 2,
+  "seed": 20261227,
+  "operations": [
+    {"kind": "detection_submit", "weight": 3},
+    {"kind": "task_list", "weight": 1, "limit": 20}
+  ]
+}

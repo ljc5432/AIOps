@@ -1,0 +1,7 @@
+{
+  "version": 1, "name": "same-key-same-payload",
+  "duration_s": 2, "rate_per_s": 10, "max_in_flight": 20,
+  "request_timeout_s": 10, "drain_timeout_s": 30, "poll_interval_s": 1,
+  "seed": 20261227,
+  "operations": [{"kind": "duplicate_submit", "weight": 1}]
+}

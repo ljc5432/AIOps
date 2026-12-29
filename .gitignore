@@ -66,6 +66,9 @@ backend/data/staging/
 *.sqlite3
 *.db-wal
 *.db-shm
+
+# Generated synthetic load data and machine-specific measurement results
+artifacts/concurrency/
 *.zip
 *.7z
 *.tar
